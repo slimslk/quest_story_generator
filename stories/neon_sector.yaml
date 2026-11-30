@@ -1,0 +1,5 @@
+name: neon_sector
+premise: "A lone data-courier wakes inside a quarantined underground megastructure at midnight and must smuggle an encrypted memory core past automated security and rival scavengers before the sector lockdown purges the air."
+genre: "dark cyberpunk mystery thriller, gritty, tense, and concrete, with neon-lit industrial decay"
+style_file: "styles/dark_cyberpunk_pixel.yaml"
+seed: 19

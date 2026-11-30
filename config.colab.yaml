@@ -1,0 +1,53 @@
+# config.yaml
+
+model: "qwen3-4b-q5-story:latest"   # то же имя, что в `ollama list`
+think: false
+verbosity: 1              # 0 = silent, 1 = progress lines, 2 = also page text and token stats
+
+options:
+  temperature: 0.7
+  top_p: 0.8
+  top_k: 20
+  min_p: 0.0
+  presence_penalty: 1.5
+  repeat_penalty: 1.0
+  num_ctx: 4096
+  num_predict: 1200
+
+story:
+  language: en
+  max_depth: 6            # pages at this depth are forced endings
+  max_width: 2            # live pages per level (use 2 or 4)
+  min_ending_depth: 2     # earliest depth for an early ending (2 = after the second choice)
+  choices_per_page: 2
+  context_pages: 12       # how many past events to pass to the model
+  max_retries: 3
+
+paths:
+  out_dir: out
+  prompts_dir: prompts
+  data_dir: data
+  feedback_file: data/feedback.jsonl
+
+images:                   # пока не используется, понадобится на этапе картинок
+  frames_per_node: 5
+  gen_size: [384, 512]    # размер генерации, кратный 8
+  final_size: [1080, 1440]
+  dpi: 75
+  character_card: ""      # описание героя, подставляется в каждый промпт
+  style: ""               # например: "comic book style, bold ink lines, flat colors"
+
+
+plan:
+  seed: 7
+  retries: 3
+  genre: "gothic mystery, tense and concrete, with a hidden family secret"
+  draft_think: false      # true только для моделей с режимом рассуждений (Qwen3 14B на Colab)
+  draft_tokens: 1500      # при draft_think: true поставьте около 4000
+  bible_temperature: 0.8
+  beat_temperature: 0.6
+  options:                # сэмплинг для планирования: последовательность важнее разнообразия
+    presence_penalty: 0.0
+    repeat_penalty: 1.0
+    top_p: 0.95
+    top_k: 40

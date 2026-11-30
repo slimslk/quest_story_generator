@@ -1,0 +1,6 @@
+# Story prompt configuration
+# Run planner (creates next version out/cellar/v1, v2, ...):
+#   uv run python src/make_plan.py --story stories/cellar.yaml
+
+out_name: cellar
+premise: "You find a locked door in the cellar of your late grandfather's house."

@@ -1,0 +1,37 @@
+# styles/dark_cyberpunk_pixel.yaml
+# Модульный визуальный стиль — подключается к ЛЮБОЙ истории через:
+#   uv run python src/storyboard.py --story stories/akrum.yaml --style-file styles/dark_cyberpunk_pixel.yaml
+#   uv run python src/write_story.py --story stories/neon_sector.yaml --style-file styles/dark_cyberpunk_pixel.yaml
+
+name: "dark_cyberpunk_pixel"
+description: "Dark 2D cyberpunk pixel-art animated short (Replaced / Signalis / The Last Night vibe)"
+
+images:
+  style: >-
+    dark 2D cyberpunk pixel art, high-detail modern indie game animation frame,
+    crisp pixel clusters and dithering, deep pitch-black shadows with moody cold cyan,
+    toxic teal, and burnt crimson-amber neon rim lighting, wet reflective surfaces,
+    atmospheric rain and drifting steam, sharp retro-modern silhouettes,
+    flat 2D sprite aesthetic, no 3D render, no smooth airbrush
+  negative_prompt: >-
+    photorealistic, 3D CGI render, smooth airbrushed gradients, blurry, out of focus,
+    watermark, readable text, subtitles, HUD overlay, deformed hands, extra limbs, bright daylight
+  character_card: >-
+    lone dark cyberpunk courier in a weathered charcoal trench coat with a faint cyan collar seam,
+    shadowed hood and dark visor silhouette, crisp 2D pixel-art proportions
+  motion_style: >-
+    2D dark cyberpunk pixel-art animation, crisp frame-by-frame indie game motion,
+    flickering neon lights, falling diagonal rain streaks, drifting steam,
+    subtle multi-layer 2D parallax camera movement, strictly preserve pixel-art edges and palette
+  pixel_crisp: true         # использовать чёткий апскейл без замыливания пикселей при сборке MP4
+  lora_repo: ""             # опционально: HuggingFace FLUX Pixel-Art LoRA (например "UmeAiRT/FLUX.1-dev-LoRA-Modern_Pixel_art")
+  lora_weight: 0.85
+
+video:
+  hero_i2v_frames: "all"    # 100% анимированный мультик (каждый сюжетный кадр оживляется через I2V)
+  card_theme:
+    box_bg: "0x0A0F18@0.86"
+    box_border: "0x00E5FF@0.92"
+    title_color: "#00E5FF"
+    text_color: "#F2F7FF"
+    accent_color: "#FF2E63"

@@ -1,0 +1,80 @@
+# config.yaml
+
+model: "qwen3-4b-q5-story:latest"   # то же имя, что в `ollama list`
+think: false
+verbosity: 1              # 0 = silent, 1 = progress lines, 2 = also page text and token stats
+
+options:
+  temperature: 0.7
+  top_p: 0.9
+  top_k: 40
+  min_p: 0.05
+  presence_penalty: 0.0
+  repeat_penalty: 1.1
+  num_ctx: 4096
+  num_predict: 750
+
+story:
+  language: en
+  max_depth: 6            # pages at this depth are forced endings
+  max_width: 2            # live pages per level (use 2 or 4)
+  min_ending_depth: 2     # earliest depth for an early ending (2 = after the second choice)
+  choices_per_page: 2
+  context_pages: 6        # how many past events to pass to the model
+  max_retries: 3
+
+paths:
+  out_dir: out
+  prompts_dir: prompts
+  data_dir: data
+  feedback_file: data/feedback.jsonl
+
+images:                   # ключевые кадры 9:16 для FLUX / I2V
+  frames_per_node: 8      # 7 сюжетных кадров + 1 карточка выбора/финала (~68–84 сек)
+  gen_size: [768, 1344]   # нативный 9:16 (кратно 64) для генерации на GPU
+  final_size: [1080, 1920]
+  dpi: 75
+  character_card: ""      # описание героя, подставляется в каждый промпт
+  style: ""               # например: "cinematic dark thriller, moody volumetric lighting, 35mm film grain"
+
+video:                    # единый мастер-формат под монетизацию: YouTube Shorts + TikTok + IG Reels
+  aspect_ratio: "9:16"
+  resolution: [1080, 1920]
+  fps: 30
+  video_codec: "libx264"
+  audio_codec: "aac"
+  audio_lufs: -14.0
+  safe_zone_px:           # общая безопасная зона без перекрытия UI всех 3 платформ
+    top: 250
+    bottom: 420
+    left: 80
+    right: 150
+  min_duration_sec: 62    # строго > 60 сек для TikTok Creator Rewards
+  target_duration_sec: [68, 84]
+  max_duration_sec: 88    # строго < 90 сек для рекомендаций Instagram Reels
+  words_per_sec: 2.20     # откалибровано по реальному Edge-TTS (ChristopherNeural -6% + паузы)
+  choice_card_sec: 11     # реальная длительность озвученной карточки выбора
+  ending_card_sec: 6
+  hero_i2v_frames: "all"  # "all" = 100% анимированный мультик (или число 2-3 для эконом-режима)
+
+
+plan:
+  seed: 7
+  retries: 3
+  genre: "gothic mystery, tense and concrete, with a hidden family secret"
+  draft_think: false      # на 4B CPU think съедает 2000+ токенов и обрезает черновик
+  extract_think: false
+  beat_think: false       # для 4B быстрее и стабильнее опора на Python World State + ретраи
+  audit_think: false      # вместо медленного <think> аудитор рассуждает в компактном поле check_notes
+  branch_audit: true      # автоматическая перепроверка и ремонт веток после генерации дерева
+  draft_tokens: 1200
+  beat_tokens: 550
+  audit_tokens: 700
+  bible_temperature: 0.65
+  beat_temperature: 0.5
+  options:                # сэмплинг для планирования: последовательность важнее разнообразия
+    presence_penalty: 0.0
+    repeat_penalty: 1.12
+    min_p: 0.05
+    top_p: 0.9
+    top_k: 40

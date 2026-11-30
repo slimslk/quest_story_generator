@@ -1,0 +1,87 @@
+# config.t4.yaml — конфигурация для запуска на Google Colab T4 (16 GB VRAM)
+# Можно запускать:
+#   1) Прямо внутри Colab:
+#      python src/make_plan.py --config config.t4.yaml --story stories/akrum.yaml
+#   2) Локально на Mac через туннель на Colab GPU:
+#      export OLLAMA_HOST="https://<url>.trycloudflare.com"
+#      uv run python src/make_plan.py --config config.t4.yaml --story stories/akrum.yaml
+#   (либо раскомментировать host ниже)
+
+host: "https://speeds-california-min-tony.trycloudflare.com"
+model: "qwen3:14b"          # ~9.3 GB VRAM (влезает целиком в T4 16 GB); альтернатива: "qwen3:8b"
+think: false
+verbosity: 1                # 0 = тихо, 1 = прогресс, 2 = также текст страниц и статистика токенов
+
+options:
+  temperature: 0.7
+  top_p: 0.9
+  top_k: 40
+  min_p: 0.05
+  presence_penalty: 0.0
+  repeat_penalty: 1.1
+  num_ctx: 8192             # на T4 16 GB хватает памяти на 8K контекст
+  num_predict: 750
+
+story:
+  language: en
+  max_depth: 6              # глубина финальных концовок
+  max_width: 2              # живых веток на уровне (2 или 4)
+  min_ending_depth: 2
+  choices_per_page: 2
+  context_pages: 8
+  max_retries: 3
+
+paths:
+  out_dir: out
+  prompts_dir: prompts
+  data_dir: data
+  feedback_file: data/feedback.jsonl
+
+images:
+  frames_per_node: 8        # 7 сюжетных кадров + 1 карточка выбора/финала (~68–84 сек)
+  gen_size: [768, 1344]     # нативный 9:16 (кратно 64) для FLUX / I2V
+  final_size: [1080, 1920]
+  dpi: 75
+  character_card: ""
+  style: ""
+
+video:                      # единый мастер-формат под монетизацию: YouTube Shorts + TikTok + IG Reels
+  aspect_ratio: "9:16"
+  resolution: [1080, 1920]
+  fps: 30
+  video_codec: "libx264"
+  audio_codec: "aac"
+  audio_lufs: -14.0
+  safe_zone_px:
+    top: 250
+    bottom: 420
+    left: 80
+    right: 150
+  min_duration_sec: 62      # строго > 60 сек для TikTok Creator Rewards
+  target_duration_sec: [68, 84]
+  max_duration_sec: 88      # строго < 90 сек для рекомендаций Instagram Reels
+  words_per_sec: 2.20       # откалибровано по реальному Edge-TTS (ChristopherNeural -6% + паузы)
+  choice_card_sec: 11       # реальная длительность озвученной карточки выбора
+  ending_card_sec: 6
+  hero_i2v_frames: "all"    # "all" = 100% анимированный мультик (или число 2-3 для эконом-режима)
+
+plan:
+  seed: 7
+  retries: 3
+  genre: "gothic mystery, tense and concrete, with a hidden family secret"
+  draft_think: false        # на 14B быстро и стабильно без think; можно включить true при необходимости
+  extract_think: false      # извлечение JSON быстрее и стабильнее без think
+  beat_think: false         # биты быстрые и проверяются Python World State + ретраями
+  audit_think: false        # структурированное поле check_notes на 14B работает точно и в 3-4 раза быстрее
+  branch_audit: true
+  draft_tokens: 1400
+  beat_tokens: 600
+  audit_tokens: 900
+  bible_temperature: 0.65
+  beat_temperature: 0.5
+  options:
+    presence_penalty: 0.0
+    repeat_penalty: 1.12
+    min_p: 0.05
+    top_p: 0.9
+    top_k: 40

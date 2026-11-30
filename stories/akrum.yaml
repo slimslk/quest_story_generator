@@ -1,0 +1,12 @@
+# Story prompt configuration
+# Run planner (creates next version out/akrum/v1, v2, ...):
+#   uv run python src/make_plan.py --story stories/akrum.yaml
+# Resume latest interrupted version:
+#   uv run python src/make_plan.py --story stories/akrum.yaml --resume
+# Write prose from latest version:
+#   uv run python src/write_story.py --story stories/akrum.yaml
+
+out_name: akrum
+premise: "You are the weakest barbarian in the world, setting out to find the Pitcher of Life in the abandoned desert city of Akrum."
+genre: "dark desert survival adventure, tense, gritty, and darkly ironic, where wits and trickery beat brute force"
+style_file: "styles/dark_cyberpunk_pixel.yaml"
