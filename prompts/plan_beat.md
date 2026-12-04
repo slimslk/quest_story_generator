@@ -27,3 +27,4 @@ Plan this page (plot facts only, no prose):
 - choices: {{choices_text}}
 
 Never repeat any past choice or reopen/smash an obstacle already opened or shattered in WORLD STATE or in this page's event.
+Every choice MUST be clearly motivated by something visibly introduced in this page's event (NEVER invent an unexplained action like "carve a symbol", "pull a lever", or "take the stairwell" if no symbol/clue, lever, or stairwell was shown and motivated in event).

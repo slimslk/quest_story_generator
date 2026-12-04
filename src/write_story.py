@@ -11,6 +11,7 @@ from make_plan import (
     MOVE_VERB_RE,
     OBSTACLE_NOUNS,
     REOPEN_VERB_RE,
+    _ungrounded_choice_nouns,
     _unheld_possession_in_text,
     _unique_object_heads,
     _via_anchor_terms,
@@ -82,6 +83,48 @@ PREMATURE_LOSS_RE = re.compile(
 LANDMARK_PHRASE_RE = re.compile(
     r"\b([a-z]{3,}\s+(?:door|gate|wallpaper|staircase|stairs|pedestal|mosaic|"
     r"bookshelf|shelves|grate|hatch|trapdoor|ramp|chains|mirrors?|altar|vent|archway))\b",
+    re.I,
+)
+CHAR_INTRO_RE = re.compile(
+    r"\b(?:emerges?|steps?\s+(?:out|from|forward|into\s+view)|appears?|arrives?|"
+    r"materializes?|rushes?\s+(?:in|out|from)|creeps?\s+(?:out|from)|stumbles?\s+(?:out|in)|"
+    r"rises?\s+(?:from|up)|bursts?\s+(?:out|from)|slips?\s+from|looms?\s+from|"
+    r"lurks?|waits?\s+(?:by|near|in|behind)|slumped|crouched|standing\s+(?:in|by|near|beside|ahead|before)|"
+    r"revealing|into\s+view|from\s+(?:the\s+)?(?:shadows?|darkness|behind|above|below|under)|"
+    r"(?:you\s+)?(?:spot|notice|see|hear)\b|a\s+figure\b)",
+    re.I,
+)
+ENDING_CLIFFHANGER_RE = re.compile(
+    r"\b(?:"
+    r"(?:wrenching|kicks?|prying|pulls?|pushes?)\s+(?:it|the\s+(?:door|trapdoor|hatch|gate))\s+open|"
+    r"revealing\s+(?:a\s+)?(?:narrow\s+)?(?:passage|steps|darkness|tunnel|corridor)|"
+    r"as\s+you\s+(?:descend|step\s+(?:into|toward|inside)|enter)|"
+    r"what\s+(?:comes|happens)\s+next|remains?\s+to\s+be\s+seen"
+    r")\b",
+    re.I,
+)
+ENDING_BAD_FATE_RE = re.compile(
+    r"\b(?:"
+    r"dead|die|dies|dying|lifeless|bleed(?:s|ing)?\s+out|last\s+breath|final\s+breath|"
+    r"swallows?\s+you|consumes?\s+you|drags?\s+you|seals?\s+your\s+fate|"
+    r"bound|chained|trapped|imprisoned|prisoner|captured|arrested|helpless|defeated|"
+    r"empty-handed|never\s+(?:leave|escape|wake|return)|life\s+(?:drains?|fades?|leaves?)|"
+    r"slips?\s+away|goes?\s+still|eyes?\s+(?:wide|glassy|unblinking)|"
+    r"(?:curse|trap|lockdown|infection|virus|darkness)\s+(?:is\s+complete|claims?|consumes?|catches\s+up|takes?\s+you)|"
+    r"fall\s+into\s+darkness|destroyed|erased|lost\s+forever"
+    r")\b",
+    re.I,
+)
+ENDING_FINAL_FATE_RE = re.compile(
+    r"\b(?:"
+    r"(?:curse|spell|lockdown|cycle|nightmare)\s+(?:is\s+broken|breaks?|fades?|lifts?|shatters?|vanishes?|ends?|remains?)|"
+    r"(?:healed|cured|quenched|lifted|broken|revealed|completed|accomplished|vanquished|banished|destroyed)|"
+    r"free(?:d|dom)?|victory|triumph|saved|survives?|escapes?|safe|home|dawn|sunrise|"
+    r"walks?\s+away|rides?\s+away|leaves?\s+[\w\s]{1,20}\s+behind|finally\s+over|at\s+peace|"
+    r"still\s+alive|lives?\s+on|truth\s+(?:is\s+)?(?:out|known|exposed)|"
+    r"forever|empty-handed|bound|trapped|imprisoned|captured|dead|dies?|lifeless|haunted|"
+    r"wanders?|exiled|consumes?|claims?|never\s+returns?|sealed\s+shut|slams?\s+shut"
+    r")\b",
     re.I,
 )
 QUOTE_RE = re.compile(r'"[^"]*"|“[^”]*”')
@@ -670,6 +713,49 @@ def prose_problems(text, paragraphs, node, prev_text, bible, nodes=None, entry_l
                 + ", ".join(unintroduced_dests)
             )
 
+        # Every concrete target/action in upcoming choices must be visibly introduced & motivated in prose
+        ungrounded_ch = _ungrounded_choice_nouns(node.get("choices", []), text, bible=bible)
+        if ungrounded_ch:
+            desc = "; ".join(f"'{noun}' in \"{lbl}\"" for noun, lbl in ungrounded_ch[:2])
+            p.append(
+                f"unmotivated choice element not shown in scene ({desc} — "
+                f"visibly introduce the physical object and reason to consider it without summarizing the choice)"
+            )
+
+    # First-appearance NPC check: any character NOT seen earlier on this branch must be explicitly introduced arriving/emerging
+    if nodes is not None and bt.get("characters"):
+        seen_before = set(branch_history(nodes, node).get("seen_chars", set()))
+        sudden_chars = []
+        all_sents = _split_sentences(text)
+        for ch in bt.get("characters", []):
+            if ch in seen_before:
+                continue
+            first_sent = next((s for s in all_sents if _mentions_character(s, ch)), "")
+            if first_sent and not CHAR_INTRO_RE.search(first_sent):
+                sudden_chars.append(ch)
+        if sudden_chars:
+            p.append(
+                "unintroduced character acts as if already beside you (first appearance on this branch — "
+                "explicitly show them emerging, stepping out, or arriving in their first sentence): "
+                + ", ".join(sudden_chars)
+            )
+
+    # Ending closure check: bad/final endings MUST deliver a complete, settled final fate (no open cliffhangers)
+    if node["role"] in ("bad", "final") and paragraphs:
+        last_para = paragraphs[-1]
+        closing_window = " ".join(paragraphs[-2:])
+        if ENDING_CLIFFHANGER_RE.search(last_para):
+            p.append(
+                "ending cuts off on a cliffhanger instead of a closed epilogue "
+                "(do NOT end by opening a door/trapdoor or descending into darkness — state the final lasting fate)"
+            )
+        fate_re = ENDING_BAD_FATE_RE if node["role"] == "bad" else ENDING_FINAL_FATE_RE
+        if not fate_re.search(closing_window):
+            p.append(
+                "ending lacks an explicit final fate/epilogue "
+                "(clearly state whether you triumph/break the curse/return free, die, are captured, or leave empty-handed)"
+            )
+
     return p
 
 
@@ -682,12 +768,17 @@ def _prose_problem_score(problems):
             "re-unlocks", "missing character", "missing picked-up",
             "already holds unheld item", "treats newly gained item",
             "opening paragraph ignores", "new room transition missing",
-            "mute character speaks",
+            "mute character speaks", "unintroduced character acts as if",
         )):
             score += 5
         elif any(k in prob for k in (
+            "ending cuts off on a cliffhanger", "ending lacks an explicit final fate",
+        )):
+            score += 4
+        elif any(k in prob for k in (
             "summarizes upcoming choices", "meta-commentary", "second person",
             "too short for monetization", "too long for Reels/Shorts",
+            "unmotivated choice element",
         )):
             score += 3
         elif "unintroduced destination name" in prob:
@@ -739,15 +830,17 @@ def _scene_context(bible, node, nodes):
     else:
         next_places_line = "none"
 
+    seen_chars = set(hist.get("seen_chars", set()))
     chars = bt.get("characters", [])
     if chars:
         c_parts = []
         for name in chars:
             c = char_map.get(name)
+            first_tag = " [FIRST APPEARANCE — explicitly show them arriving/emerging before they act!]" if name not in seen_chars else " [already met]"
             if c:
-                c_parts.append(f"{c['name']} ({c['role']}; wants: {c['wants']})")
+                c_parts.append(f"{c['name']}{first_tag} ({c['role']}; wants: {c['wants']})")
             else:
-                c_parts.append(name)
+                c_parts.append(f"{name}{first_tag}")
         characters_line = "; ".join(c_parts)
     else:
         characters_line = "None (you are alone)."
@@ -830,8 +923,9 @@ def _task_block(node, story_slots, vcfg):
         f"(1-2 short sentences each, ~{per_beat_lo}-{per_beat_hi} words per beat, "
         f"**STRICTLY {tgt_lo_w}-{tgt_hi_w} words total** — never exceed {tgt_hi_w} words so the Short stays under 88s), separated by blank lines:\n"
         f"{beat_lines}\n"
-        f"Deliver the definitive outcome clearly and close the episode cleanly on the final sentence "
-        f"(no open cliffhanger, no choices)."
+        f"CLOSED EPILOGUE RULE: Deliver the COMPLETE, unmistakable final outcome and lasting fate "
+        f"(for a good ending: goal achieved, curse broken, safe escape/return home; for a bad ending: death, captivity, or defeated empty-handed return). "
+        f"NEVER end by merely opening a door/trapdoor or descending into a passage (no open cliffhanger, no choices)."
     )
 
 

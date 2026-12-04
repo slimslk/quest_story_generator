@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from gen_node import load_prompt, render
 from llm import load_config, chat_json, chat_text
-from story_paths import resolve_plan_output
+from story_paths import apply_style_file, resolve_plan_output
 
 NOT_CHARACTERS = {"reader", "you", "player", "protagonist"}
 BANNED_OBJECTS = {
@@ -72,6 +72,70 @@ OBSTACLE_NOUNS = (
     "bookshelf", "barrier", "bars", "mirror", "vent", "window", "panel",
     "safe", "cabinet", "drawer", "airlock", "portal",
 )
+CHOICE_GROUNDING_GROUPS = (
+    ("symbol", "symbols", "rune", "runes", "sigil", "sigils", "glyph", "glyphs", "inscription", "inscriptions", "marking", "markings", "carving", "carvings", "etch", "etched"),
+    ("stairwell", "stairs", "staircase", "stairway", "steps"),
+    ("ladder", "rungs"),
+    ("bridge", "walkway", "catwalk"),
+    ("trapdoor", "hatch"),
+    ("grate", "vent", "shaft"),
+    ("lever", "switch", "button", "keypad", "console", "terminal", "panel"),
+    ("statue", "statues", "sculpture"),
+    ("altar", "pedestal", "shrine"),
+    ("chain", "chains", "link", "links"),
+    ("rope", "cord", "cable", "wire", "wires"),
+    ("lock", "keyhole", "latch", "bolt", "padlock"),
+    ("key", "keys"),
+    ("mirror", "mirrors", "reflection"),
+    ("door", "doors", "doorway", "gate", "gates", "archway"),
+    ("corridor", "hallway", "passage", "passageway", "tunnel"),
+    ("chest", "crate", "box", "safe", "cabinet", "drawer"),
+    ("plaque", "sign", "label", "notice"),
+    ("bench", "table", "desk", "bookshelf", "shelves"),
+    ("well", "pit", "hole", "chasm", "crevice", "crack"),
+)
+CHOICE_GROUNDING_MAP = {word: grp for grp in CHOICE_GROUNDING_GROUPS for word in grp}
+
+
+def _ungrounded_choice_nouns(choices, scene_text, bible=None, extra_allowed_text=""):
+    """Return list of (noun, choice_label) for concrete physical targets/actions in choices
+    that are never visibly introduced or motivated in scene_text."""
+    if not choices:
+        return []
+    sl = f"{scene_text or ''} {extra_allowed_text or ''}".lower()
+    place_words = set()
+    for pl in (bible or {}).get("places", []):
+        for w in re.findall(r"[a-z]+", pl.get("name", "").lower()):
+            if len(w) >= 3:
+                place_words.add(w)
+    obj_names = [o.get("name", "") for o in (bible or {}).get("objects", []) if o.get("name")]
+    out = []
+    for raw in choices:
+        lbl = raw.get("label", "") if isinstance(raw, dict) else str(raw or "")
+        lbl_l = lbl.lower()
+        # Strip named bible objects from choice before checking nouns (object presence is validated separately)
+        check_l = lbl_l
+        for oname in obj_names:
+            on = norm(oname)
+            if on and on in check_l:
+                check_l = re.sub(rf"\b{re.escape(on)}\b", " ", check_l)
+        check_l = re.sub(r"\bas\s+a\s+key\b", " ", check_l)
+        tokens = re.findall(r"[a-z]+", check_l)
+        for tok in tokens:
+            if tok not in CHOICE_GROUNDING_MAP:
+                continue
+            # Don't double-flag words that are purely part of a bible place name (e.g. 'gate' in 'The Ruined Gate')
+            if tok in place_words and any(
+                re.search(rf"\b{re.escape(norm(pl['name']))}\b", lbl_l)
+                for pl in (bible or {}).get("places", [])
+                if tok in pl.get("name", "").lower()
+            ):
+                continue
+            grp = CHOICE_GROUNDING_MAP[tok]
+            if not any(re.search(rf"\b{re.escape(alt)}\b", sl) for alt in grp):
+                out.append((tok, lbl))
+                break
+    return out
 RESOLVED_OPEN_RE = re.compile(
     r"\b(?:swings?\s+(?:open|inward|outward|wide)|creaks?\s+open|flies?\s+open|"
     r"clicks?\s+open|slides?\s+(?:open|back)|opens?\b|opened\b|yields?\b|unlocks?\b|unlocked\b|"
@@ -134,7 +198,7 @@ OUTCOME_SYNONYM_GROUPS = (
     {"escap", "flee", "flees", "fled", "exit", "surfa", "free", "frees", "freed"},
     {"stone", "petri", "harde", "statu"},
 )
-PREMISE_ROLE_RE = re.compile(r"\byou\s+are\s+(?:a|an|the)\s+([^,.;:!?]+)", re.I)
+PREMISE_ROLE_RE = re.compile(r"\byou\s+are\s+(?:(?:a|an|the)\s+)?([^,.;:!?]+)", re.I)
 
 
 # ---------- schemas ----------
@@ -151,6 +215,10 @@ class Place(BaseModel):
 class Character(BaseModel):
     name: str = Field(description="Short name, 1-2 words")
     role: str = Field(description="Who they are, max 8 words")
+    appearance: str = Field(
+        default="",
+        description="Concrete visual appearance for video generation (silhouette, outfit, colors, signature detail matching the visual style)",
+    )
     knows: str = Field(description="Secret or fact they know, 1 sentence")
     wants: str = Field(description="What they want from the reader, 1 sentence")
 
@@ -168,6 +236,10 @@ class Bible(BaseModel):
     protagonist: str = Field(
         default="",
         description="Who 'you' are from the premise: defining trait, physical/personal limitation or weakness, and central goal (1-2 sentences)",
+    )
+    protagonist_appearance: str = Field(
+        default="",
+        description="Concrete visual appearance of the protagonist for video generation (silhouette, outfit, signature colors & detail matching the visual style)",
     )
     setting: str = Field(description="Where and when the story takes place, 1-2 sentences")
     tone: str = Field(description="Genre and mood in a few words")
@@ -425,6 +497,8 @@ def bible_text(b):
     lines = []
     if b.get("protagonist", "").strip():
         lines.append(f'Protagonist ("you"): {b["protagonist"].strip()}')
+    if b.get("protagonist_appearance", "").strip():
+        lines.append(f'Protagonist appearance (video): {b["protagonist_appearance"].strip()}')
     lines += [f"Setting: {b['setting']}", f"Tone: {b['tone']}",
               f"Central secret: {b['secret']}", "Places (from the start to the deepest):"]
     for p in b["places"]:
@@ -433,7 +507,9 @@ def bible_text(b):
         lines.append(f"- {p['name']}: {p['description']}{suffix}")
     lines.append("Characters:")
     for c in b["characters"]:
-        lines.append(f"- {c['name']} ({c['role']}). Knows: {c['knows']} Wants: {c['wants']}")
+        app = c.get("appearance", "").strip()
+        app_txt = f" Appearance: {app}." if app else ""
+        lines.append(f"- {c['name']} ({c['role']}).{app_txt} Knows: {c['knows']} Wants: {c['wants']}")
     lines.append("Key objects:")
     for o in b["objects"]:
         loc = o.get("found_in", "").strip()
@@ -751,16 +827,17 @@ def _protagonist_in_characters(d, premise=""):
             raw = re.sub(r"\b([a-z]{4,})(?:est|er)\b", r"\1", m.group(1).lower())
             p_stems = content_stems(raw) - {"world", "earth", "place", "story"}
     for c in d.get("characters", []):
+        cname = c.get("name", "")
         role = c.get("role", "")
-        rl = role.lower()
-        if re.search(r"\b(?:reader|protagonist|player|main\s+character)\b", rl):
-            bad.append(c["name"])
+        combo = f"{cname} {role}".lower()
+        if re.search(r"\b(?:reader|protagonist|player|main\s+character)\b", combo):
+            bad.append(cname)
             continue
         if p_stems and len(p_stems) >= 2:
-            r_raw = re.sub(r"\b([a-z]{4,})(?:est|er)\b", r"\1", rl)
+            r_raw = re.sub(r"\b([a-z]{4,})(?:est|er)\b", r"\1", combo)
             rs = content_stems(r_raw)
             if len(p_stems & rs) >= 2:
-                bad.append(c["name"])
+                bad.append(cname)
     return bad
 
 
@@ -945,8 +1022,12 @@ def make_bible(cfg, premise, skip_audit=False):
     extra = pcfg.get("options")
     system = load_prompt(cfg, "plan_system.md")
     genre = pcfg.get("genre", "the genre and tone suggested by the premise")
+    visual_style = (
+        (cfg.get("images") or {}).get("style", "").strip()
+        or "distinctive cinematic character design suited to the story's setting and tone"
+    )
     base_draft_prompt = render(load_prompt(cfg, "plan_bible_draft.md"),
-                               premise=premise, genre=genre)
+                               premise=premise, genre=genre, visual_style=visual_style)
     fallback = None
     fallback_score = 999
     draft_think = pcfg.get("draft_think", False)
@@ -1091,6 +1172,9 @@ def assign_child_endings(bible, node, nodes):
     has_found_in = any(o.get("found_in", "").strip() for o in bible.get("objects", []))
     unique_heads = _unique_object_heads(bible)
     early_bads, deep_bads = classify_bad_endings(bible)
+    hist = branch_history(nodes, node)
+    seen_chars = set(hist.get("seen_chars", set())) | set((node.get("beat") or {}).get("characters", []))
+    char_aliases = _unique_char_aliases(bible)
 
     # Collect branch-level bad endings already used on ancestors' bad siblings
     branch_bads = set()
@@ -1133,6 +1217,13 @@ def assign_child_endings(bible, node, nodes):
                     score += 0.5
                 elif has_found_in:
                     score -= 6.0
+        for ch in bible.get("characters", []):
+            cname = ch["name"]
+            if text_mentions_name(ending, cname, char_aliases):
+                if cname in seen_chars:
+                    score += 4.0
+                else:
+                    score -= 3.5
         if child_role == "bad":
             if child_depth <= 2 and ending in early_bads:
                 score += 3.0
@@ -1758,6 +1849,17 @@ def beat_problems(beat, node, bible, nodes, cfg=None):
                     f"mention it visibly in event & objects or remove from choice"
                 )
 
+            # Enforce choice-to-scene grounding (no unmotivated 'carve a symbol' / unseen mechanism)
+            cur_pl_obj = bible["places"][cur_pidx] if cur_pidx < len(bible["places"]) else {}
+            cur_pl_txt = f"{cur_pl_obj.get('description', '')} {cur_pl_obj.get('connection', '')}"
+            ungrounded = _ungrounded_choice_nouns(labels, beat.event, bible=bible, extra_allowed_text=cur_pl_txt)
+            if ungrounded:
+                desc = "; ".join(f"'{noun}' in \"{lbl}\"" for noun, lbl in ungrounded[:2])
+                p.append(
+                    f"unmotivated choice detail not introduced in event ({desc} — "
+                    f"visibly show and motivate it in event or rewrite choice)"
+                )
+
             # Enforce room progression schedule on live child when needed
             if cfg is not None and must_advance_for_live(cfg, bible, node, cur_pidx):
                 nxt_p = bible["places"][cur_pidx + 1]
@@ -1780,7 +1882,7 @@ def _beat_problem_score(problems):
             score += 10
         elif any(k in prob for k in ("unavailable item", "duplicate gain", "reopen", "cannot gain", "unheld")):
             score += 4
-        elif any(k in prob for k in ("re-take", "ignores the reader", "does not match", "re-enters")):
+        elif any(k in prob for k in ("re-take", "ignores the reader", "does not match", "re-enters", "unmotivated choice detail")):
             score += 3
         else:
             score += 1
@@ -2123,6 +2225,7 @@ def main():
     ap.add_argument("premise", nargs="?", help="Story premise text (optional when using --story)")
     ap.add_argument("--config")
     ap.add_argument("--story", help="Path to story YAML/JSON file (e.g. stories/akrum.yaml)")
+    ap.add_argument("--style-file", help="Optional visual style preset YAML/JSON (guides character appearance in bible)")
     ap.add_argument("--out-name", help="Story folder name under out/ (creates out/<name>/v{N})")
     ap.add_argument("--version", help="Use a specific version folder (e.g. v1 or 1)")
     ap.add_argument("--resume", action="store_true", help="Resume the latest version folder instead of creating v{N+1}")
@@ -2131,6 +2234,9 @@ def main():
     ap.add_argument("--audit-only", action="store_true")
     args = ap.parse_args()
     cfg = load_config(args.config)
+    style_name = apply_style_file(cfg, style_file=args.style_file, story_file=args.story)
+    if style_name:
+        log(cfg, 1, f"Using visual style for bible design: {style_name}")
     pcfg = cfg.get("plan", {})
 
     resolved = resolve_plan_output(

@@ -193,7 +193,10 @@ def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False):
     style = (imgs.get("style") or "").strip()
     neg_prompt = (imgs.get("negative_prompt") or "").strip()
     motion_style = (imgs.get("motion_style") or "").strip()
-    char_card = (imgs.get("character_card") or "").strip()
+    char_card = (
+        (imgs.get("character_card") or "").strip()
+        or ((bible or {}).get("protagonist_appearance") or "").strip()
+    )
     vctx = node.get("visual_context") or {}
     loc = vctx.get("location") or (node.get("beat") or {}).get("location", "")
     loc_desc = vctx.get("location_description", "")
@@ -201,6 +204,7 @@ def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False):
     setting = (bible or {}).get("setting", "")
     present_chars = vctx.get("characters") or (node.get("beat") or {}).get("characters", [])
     bible_chars = (bible or {}).get("characters", [])
+    char_app_map = {c.get("name", ""): (c.get("appearance") or "").strip() for c in bible_chars}
 
     brole = frame.get("beat_role", frame.get("kind", "story"))
     shot_type, cam_move, delivery = BEAT_SHOT_DEFAULTS.get(
@@ -221,7 +225,11 @@ def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False):
             f"action: {_clean_prompt_fragment(ftext, 28)}",
         ]
         if present_chars:
-            prompt_parts.append(f"characters visible: {', '.join(present_chars)}")
+            c_descs = [
+                f"{cn} ({char_app_map[cn]})" if char_app_map.get(cn) else cn
+                for cn in present_chars
+            ]
+            prompt_parts.append(f"characters visible: {'; '.join(c_descs)}")
         if char_card:
             prompt_parts.append(f"protagonist: {char_card}")
         prompt_parts.append(f"mood: {_clean_prompt_fragment(tone, 14)}")
@@ -373,6 +381,40 @@ def _cast_voices(bible):
     return voices
 
 
+def _character_sheets(bible, imgs):
+    """Build consistent visual character sheets for protagonist + every bible NPC."""
+    style = (imgs.get("style") or "").strip()
+    style_tail = f", {style}" if style else ""
+    protag_app = (
+        (imgs.get("character_card") or "").strip()
+        or ((bible or {}).get("protagonist_appearance") or "").strip()
+    )
+    sheets = {
+        "protagonist": {
+            "role": (bible or {}).get("protagonist", ""),
+            "appearance": protag_app,
+            "sheet_prompt": (
+                f"character design turnaround sheet, full body front and side silhouette, {protag_app}{style_tail}, clean neutral dark background, no text"
+                if protag_app else ""
+            ),
+        }
+    }
+    for ch in (bible or {}).get("characters", []):
+        name = ch.get("name", "")
+        if not name:
+            continue
+        app = (ch.get("appearance") or "").strip()
+        sheets[name] = {
+            "role": ch.get("role", ""),
+            "appearance": app,
+            "sheet_prompt": (
+                f"character design turnaround sheet, full body front and side silhouette, {name}, {app}{style_tail}, clean neutral dark background, no text"
+                if app else ""
+            ),
+        }
+    return sheets
+
+
 def build_storyboard_document(story, cfg, vcfg, force_restyle=False):
     """Assemble the complete standalone storyboard.json document from a story dict."""
     bible = story.get("bible") or {}
@@ -399,6 +441,10 @@ def build_storyboard_document(story, cfg, vcfg, force_restyle=False):
             "frames": node.get("frames", []),
         }
 
+    eff_char_card = (
+        (imgs.get("character_card") or "").strip()
+        or (bible.get("protagonist_appearance") or "").strip()
+    )
     return {
         "premise": story.get("premise", ""),
         "video_spec": vcfg,
@@ -407,7 +453,7 @@ def build_storyboard_document(story, cfg, vcfg, force_restyle=False):
             "frames_per_node": imgs.get("frames_per_node", story.get("frames_per_node", 8)),
             "gen_size": imgs.get("gen_size", [768, 1344]),
             "final_size": imgs.get("final_size", [1080, 1920]),
-            "character_card": imgs.get("character_card", ""),
+            "character_card": eff_char_card,
             "style": imgs.get("style", ""),
             "negative_prompt": imgs.get("negative_prompt", ""),
             "motion_style": imgs.get("motion_style", ""),
@@ -415,6 +461,7 @@ def build_storyboard_document(story, cfg, vcfg, force_restyle=False):
             "lora_repo": imgs.get("lora_repo", ""),
             "lora_weight": float(imgs.get("lora_weight", 0.85)),
         },
+        "character_sheets": _character_sheets(bible, imgs),
         "cast_voices": _cast_voices(bible),
         "shorts": shorts,
     }
@@ -440,13 +487,20 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
     if not story_frames:
         return False
 
-    hero_ids = _pick_hero_indices(story_frames, vcfg.get("hero_i2v_frames", 2))
+    hero_ids = _pick_hero_indices(story_frames, vcfg.get("hero_i2v_frames", "all"))
     imgs = (cfg or {}).get("images") or {}
     vctx = node.get("visual_context") or {}
     loc = vctx.get("location") or (node.get("beat") or {}).get("location", "")
     loc_desc = vctx.get("location_description", "")
     chars = vctx.get("characters") or (node.get("beat") or {}).get("characters", [])
+    char_app_map = {c.get("name", ""): (c.get("appearance") or "").strip() for c in bible.get("characters", [])}
+    chars_with_app = [f"{cn} ({char_app_map[cn]})" if char_app_map.get(cn) else cn for cn in chars]
     objs = list(dict.fromkeys((vctx.get("inventory") or []) + (vctx.get("objects") or []) + (vctx.get("gains") or [])))
+    eff_char_card = (
+        (imgs.get("character_card") or "").strip()
+        or (bible.get("protagonist_appearance") or "").strip()
+        or "first-person / over-the-shoulder protagonist perspective"
+    )
 
     frames_lines = []
     for fr in story_frames:
@@ -460,10 +514,10 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
         setting=bible.get("setting", ""),
         tone=bible.get("tone", "") or "cinematic suspense",
         style=imgs.get("style") or "cinematic realistic dark thriller, moody volumetric lighting, 35mm film grain",
-        character_card=imgs.get("character_card") or "first-person / over-the-shoulder protagonist perspective",
+        character_card=eff_char_card,
         location=loc,
         location_description=loc_desc or loc,
-        characters_line=", ".join(chars) or "none (protagonist alone)",
+        characters_line="; ".join(chars_with_app) or "none (protagonist alone)",
         objects_line=", ".join(objs) or "none",
         n_story_frames=len(story_frames),
         frames_block="\n".join(frames_lines),

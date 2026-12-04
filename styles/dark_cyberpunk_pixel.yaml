@@ -16,9 +16,7 @@ images:
   negative_prompt: >-
     photorealistic, 3D CGI render, smooth airbrushed gradients, blurry, out of focus,
     watermark, readable text, subtitles, HUD overlay, deformed hands, extra limbs, bright daylight
-  character_card: >-
-    lone dark cyberpunk courier in a weathered charcoal trench coat with a faint cyan collar seam,
-    shadowed hood and dark visor silhouette, crisp 2D pixel-art proportions
+  character_card: ""        # пусто = автоматически берётся protagonist_appearance из Библии (созданный под этот стиль)
   motion_style: >-
     2D dark cyberpunk pixel-art animation, crisp frame-by-frame indie game motion,
     flickering neon lights, falling diagonal rain streaks, drifting steam,

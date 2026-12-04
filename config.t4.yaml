@@ -7,7 +7,7 @@
 #      uv run python src/make_plan.py --config config.t4.yaml --story stories/akrum.yaml
 #   (либо раскомментировать host ниже)
 
-host: "https://speeds-california-min-tony.trycloudflare.com"
+host: "https://technique-systems-officially-sellers.trycloudflare.com"
 model: "qwen3:14b"          # ~9.3 GB VRAM (влезает целиком в T4 16 GB); альтернатива: "qwen3:8b"
 think: false
 verbosity: 1                # 0 = тихо, 1 = прогресс, 2 = также текст страниц и статистика токенов
@@ -24,7 +24,7 @@ options:
 
 story:
   language: en
-  max_depth: 6              # глубина финальных концовок
+  max_depth: 7              # 27 узлов (на 1 уровень глубже — все ветки доходят до финальной комнаты и полноценной развязки)
   max_width: 2              # живых веток на уровне (2 или 4)
   min_ending_depth: 2
   choices_per_page: 2

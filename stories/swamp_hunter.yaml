@@ -1,0 +1,11 @@
+# Story prompt configuration
+# Run planner (creates next version out/swamp_hunter/v1, v2, ...):
+#   uv run python src/make_plan.py --config config.t4.yaml --story stories/swamp_hunter.yaml
+# Write prose & storyboard from latest version:
+#   uv run python src/write_story.py --config config.t4.yaml --story stories/swamp_hunter.yaml
+
+out_name: swamp_hunter
+premise: "You are the most skilled toad-catcher of the lizardfolk, having lived your whole life in the ancestral swamp; armed human hunters have invaded to exterminate your kind, and you must rescue your family and escape the marsh without falling into their traps."
+genre: "dark survival stealth thriller, tense, gritty, and visceral, where cunning, marsh knowledge, and agility beat superior human weapons"
+style_file: "styles/dark_cyberpunk_pixel.yaml"
+seed: 31

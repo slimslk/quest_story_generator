@@ -1,0 +1,11 @@
+# Story prompt configuration
+# Run planner (creates next version out/three_oranges/v1, v2, ...):
+#   uv run python src/make_plan.py --config config.t4.yaml --story stories/three_oranges.yaml
+# Write prose & storyboard from latest version:
+#   uv run python src/write_story.py --config config.t4.yaml --story stories/three_oranges.yaml
+
+out_name: three_oranges
+premise: "You are Prince Torr, cursed with an unquenchable burning thirst by the witch Dirella; only three enchanted oranges hidden in her cursed domain can quench your thirst and break the curse."
+genre: "dark fairy tale adventure, tense, concrete, and atmospheric, with perilous bargains and ancient magic"
+style_file: "styles/dark_cyberpunk_pixel.yaml"
+seed: 23
