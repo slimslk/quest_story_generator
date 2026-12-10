@@ -164,14 +164,15 @@ def resplit_node_shots(node, vcfg, target_shot_sec=5.0):
         cand = f"{cur} {s}".strip() if cur else s
         cur_w = len(cur.split()) if cur else 0
         cand_w = len(cand.split())
-        if cur and (cand_w > max_words or (cur_w >= target_words * 0.72 and abs(cand_w - target_words) > abs(cur_w - target_words))):
+        # Don't cut if current shot is still tiny (<9 words, e.g. "The air reeks of rot and oil.")
+        if cur and cur_w >= 9 and (cand_w > max_words or (cur_w >= target_words * 0.72 and abs(cand_w - target_words) > abs(cur_w - target_words))):
             chunks.append(cur)
             cur = s
         else:
             cur = cand
     if cur:
-        # Avoid tiny 1-3 word orphan shot at the end
-        if chunks and len(cur.split()) <= 4:
+        # Avoid tiny <8-word orphan shot at the end
+        if chunks and len(cur.split()) < 8:
             chunks[-1] = chunks[-1] + " " + cur
         else:
             chunks.append(cur)
@@ -324,6 +325,34 @@ def _clean_prompt_fragment(text, max_words=32):
     return s
 
 
+# Distinct cinematic camera angles so consecutive shots NEVER look like copies or tiny crops
+CINEMATIC_SHOT_CYCLE = [
+    ("wide establishing shot, full-body character small in vast environment, back three-quarter view", "slow crane push-in"),
+    ("medium side-profile tracking shot, character moving left-to-right across frame", "smooth lateral tracking"),
+    ("low-angle ground-level shot looking up past foreground water/terrain at hunched character", "slow tilt up"),
+    ("tight over-the-shoulder POV shot looking down at ground/object of interest", "slow push-in on detail"),
+    ("extreme close-up on character hands reaching and interacting with object", "subtle handheld drift"),
+    ("dramatic close-up portrait of character face and eyes reacting sharply, side rim lighting", "tight suspense push-in"),
+    ("wide reverse-angle shot looking away from character into misty distance where threat lurks", "slow pan across mist"),
+    ("dutch-angle dynamic medium shot, character crouched in tense defensive stance", "creeping zoom-in"),
+    ("dramatic wide cliffhanger shot from behind character facing the glowing path ahead", "slow pull-back reveal"),
+]
+
+
+def _pick_cinematic_shot(brole, idx, total_story):
+    """Return a distinct (shot_type, camera_move, delivery) guaranteed to vary from shot to shot."""
+    _, _, delivery = BEAT_SHOT_DEFAULTS.get(brole, ("medium shot", "slow push-in", "steady, immersive"))
+    if idx == 1:
+        st, cm = CINEMATIC_SHOT_CYCLE[0]
+        return st, cm, delivery
+    if idx >= total_story:
+        st, cm = CINEMATIC_SHOT_CYCLE[-1]
+        return st, cm, delivery
+    mid = CINEMATIC_SHOT_CYCLE[1:-1]
+    st, cm = mid[(idx - 2) % len(mid)]
+    return st, cm, delivery
+
+
 def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False, total_story_frames=7):
     """Build a deterministic, production-ready voiceover + audio + visual storyboard for one frame."""
     imgs = (cfg or {}).get("images") or {}
@@ -344,8 +373,8 @@ def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False, tota
     char_app_map = {c.get("name", ""): (c.get("appearance") or "").strip() for c in bible_chars}
 
     brole = frame.get("beat_role", frame.get("kind", "story"))
-    shot_type, cam_move, delivery = BEAT_SHOT_DEFAULTS.get(
-        brole, ("medium shot", "slow push-in", "steady, immersive")
+    shot_type, cam_move, delivery = _pick_cinematic_shot(
+        brole, int(frame.get("index", 1)), max(1, int(total_story_frames))
     )
     music_mood = BEAT_MUSIC_DEFAULTS.get(brole, "subtle cinematic tension bed")
     ambience = _baseline_ambience(loc, loc_desc, setting)
