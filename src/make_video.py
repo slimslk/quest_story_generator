@@ -285,10 +285,12 @@ def _build_subtitle_track_concat(word_events, total_dur, res, safe_zone, theme, 
     return manifest
 
 
-def _conform_video_clip(in_mp4, out_mp4, target_dur, res, fps, pixel_crisp=False):
-    """Conform an I2V clip to exact WxH @ fps and target_dur (smooth ping-pong loop if shorter)."""
+def _conform_video_clip(in_mp4, out_mp4, target_dur, res, fps, pixel_crisp=False, clip_extend="slow"):
+    """Conform an I2V clip to exact WxH @ fps and target_dur.
+    Default clip_extend='slow' keeps motion strictly forward (never reverses rain/walking):
+    uses gentle forward slow-motion up to 1.45x and holds the final frame if any tail remains."""
     w, h = int(res[0]), int(res[1])
-    src_dur = probe_duration(in_mp4)
+    src_dur = max(0.2, probe_duration(in_mp4))
     scale_flags = "neighbor" if pixel_crisp else "lanczos"
     scale_f = (
         f"scale={w}:{h}:force_original_aspect_ratio=increase:flags={scale_flags},"
@@ -309,34 +311,62 @@ def _conform_video_clip(in_mp4, out_mp4, target_dur, res, fps, pixel_crisp=False
         )
         return
 
-    # If I2V clip is shorter than narrated beat, create seamless forward+reverse ping-pong loop
-    flt = (
-        f"[0:v]{scale_f},split=2[fwd][rev_in];"
-        f"[rev_in]reverse[rev];"
-        f"[fwd][rev]concat=n=2:v=1:a=0[pp]"
-    )
-    pp_mp4 = out_mp4 + ".pp.mp4"
+    if clip_extend == "pingpong":
+        # Legacy seamless forward+reverse ping-pong loop (only when explicitly requested)
+        flt = (
+            f"[0:v]{scale_f},split=2[fwd][rev_in];"
+            f"[rev_in]reverse[rev];"
+            f"[fwd][rev]concat=n=2:v=1:a=0[pp]"
+        )
+        pp_mp4 = out_mp4 + ".pp.mp4"
+        _run(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-i", in_mp4,
+                "-filter_complex", flt,
+                "-map", "[pp]",
+                "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+                pp_mp4,
+            ],
+            desc=f"ping-pong extend {in_mp4}",
+        )
+        _run(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-stream_loop", "-1",
+                "-i", pp_mp4,
+                "-t", f"{target_dur:.3f}",
+                "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+                out_mp4,
+            ],
+            desc=f"trim extended clip {in_mp4}",
+        )
+        return
+
+    # Forward-only slow-motion (capped at 1.45x so motion stays natural; any remaining tail uses tpad clone)
+    ratio = target_dur / src_dur
+    slow_factor = min(1.45, max(1.0, ratio))
+    stretched_dur = src_dur * slow_factor
+    extra_pad = max(0.0, target_dur - stretched_dur + 0.15)
+    vf_parts = [
+        f"setpts={slow_factor:.4f}*PTS",
+        f"scale={w}:{h}:force_original_aspect_ratio=increase:flags={scale_flags}",
+        f"crop={w}:{h}",
+        f"fps={fps}",
+    ]
+    if extra_pad > 0.02:
+        vf_parts.append(f"tpad=stop_mode=clone:stop_duration={extra_pad:.3f}")
+    vf_parts.append("format=yuv420p")
     _run(
         [
             "ffmpeg", "-y", "-v", "error",
             "-i", in_mp4,
-            "-filter_complex", flt,
-            "-map", "[pp]",
-            "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
-            pp_mp4,
-        ],
-        desc=f"ping-pong extend {in_mp4}",
-    )
-    _run(
-        [
-            "ffmpeg", "-y", "-v", "error",
-            "-stream_loop", "-1",
-            "-i", pp_mp4,
             "-t", f"{target_dur:.3f}",
+            "-vf", ",".join(vf_parts),
             "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
             out_mp4,
         ],
-        desc=f"trim extended clip {in_mp4}",
+        desc=f"forward-extend video {in_mp4}",
     )
 
 
@@ -420,7 +450,8 @@ def _render_card_clip(bg_png, overlay_png, out_mp4, target_dur, res, fps):
 
 def assemble_short_video(out_dir, nid, sb_doc, vcfg, *,
                          media_dir=None, dry_audio=False,
-                         preview_placeholders=False, burn_subtitles=True):
+                         preview_placeholders=False, burn_subtitles=True,
+                         clip_extend="slow"):
     shorts = sb_doc.get("shorts") or {}
     if nid not in shorts:
         raise ValueError(f"Short '{nid}' not found in storyboard.json")
@@ -487,7 +518,7 @@ def assemble_short_video(out_dir, nid, sb_doc, vcfg, *,
             src_png = os.path.join(node_media_dir, f"frame_{idx:02d}.png")
 
             if os.path.exists(src_mp4):
-                _conform_video_clip(src_mp4, clip_out, dur, res, fps, pixel_crisp=pixel_crisp)
+                _conform_video_clip(src_mp4, clip_out, dur, res, fps, pixel_crisp=pixel_crisp, clip_extend=clip_extend)
             elif os.path.exists(src_png):
                 cam = (fr.get("storyboard") or {}).get("visual", {}).get("camera_move", "slow push-in")
                 _animate_still_image(src_png, clip_out, dur, res, fps, camera_move=cam, pixel_crisp=pixel_crisp)
@@ -597,6 +628,7 @@ def main():
     ap.add_argument("--dry-audio", action="store_true", help="Use clean voice-only track (_voice.mp3) instead of _mix.mp3")
     ap.add_argument("--preview-placeholders", action="store_true", help="Render 0-CU cyberpunk preview frames if media is missing")
     ap.add_argument("--no-subtitles", action="store_true", help="Do not burn captions onto video")
+    ap.add_argument("--clip-extend", choices=["slow", "pingpong"], default="slow", help="How to extend short I2V clips: forward slow-motion (default) or pingpong")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -629,6 +661,7 @@ def main():
             dry_audio=args.dry_audio,
             preview_placeholders=args.preview_placeholders,
             burn_subtitles=not args.no_subtitles,
+            clip_extend=args.clip_extend,
         )
         size_mb = os.path.getsize(out_mp4) / (1024 * 1024)
         print(f"  done in {time.time() - t0:.1f}s -> {out_mp4} ({dur}s, {size_mb:.2f} MB)", flush=True)

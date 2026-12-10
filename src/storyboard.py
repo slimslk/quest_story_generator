@@ -59,8 +59,18 @@ SFX_PATTERNS = [
 ]
 
 
+VALID_CONTINUITY_MODES = {
+    "establishing",
+    "continue_prev",
+    "insert_detail",
+    "reaction_reverse",
+    "transition_out",
+}
+
+
 class FrameDirection(BaseModel):
     index: int
+    continuity_mode: str = "continue_prev"
     shot_type: str
     camera_move: str
     delivery: str
@@ -72,7 +82,134 @@ class FrameDirection(BaseModel):
 
 class ShortDirectorPlan(BaseModel):
     ambience: str
+    scene_anchor: str = ""
     frames: list[FrameDirection]
+
+
+def _slug(name):
+    return re.sub(r"[^a-z0-9]+", "_", (name or "").strip().lower()).strip("_") or "location"
+
+
+def _infer_continuity_mode(frame, idx, total_story, has_npc=False):
+    """Deterministic film-grammar continuity_mode for a story shot."""
+    brole = (frame.get("beat_role") or "").lower()
+    if idx == 1:
+        return "establishing"
+    if idx >= total_story:
+        return "transition_out"
+    if brole in ("discovery", "interaction"):
+        return "insert_detail" if brole == "discovery" else "continue_prev"
+    if brole in ("complication", "turning_point", "climax") or (has_npc and idx in (2, 4, 6)):
+        return "reaction_reverse"
+    # Alternate continue_prev / reaction_reverse to create lively shot-reverse-shot cinema rhythm
+    return "continue_prev" if idx % 2 == 0 else "reaction_reverse"
+
+
+def _split_sentences_local(text):
+    parts = [s.strip() for s in re.split(r"(?<=[.!?…])\s+", (text or "").strip()) if s.strip()]
+    return parts or ([(text or "").strip()] if (text or "").strip() else [])
+
+
+def resplit_node_shots(node, vcfg, target_shot_sec=5.0):
+    """Re-segment an existing node's prose into cinematic ~4-5.5s shots (matching 5s I2V clips 1:1)
+    strictly along sentence boundaries, preserving full narration and trailing choice/ending card."""
+    from write_story import _beat_roles
+
+    frames = node.get("frames") or []
+    story_frames = [f for f in frames if f.get("kind") == "story"]
+    card_frames = [f for f in frames if f.get("kind") != "story"]
+    if not story_frames:
+        return False
+
+    wps = float((vcfg or {}).get("words_per_sec", 2.20))
+    target_words = max(7.0, float(target_shot_sec) * wps)
+    max_words = max(10.0, target_words * 1.28)
+
+    # Always reconstruct from original untouched prose paragraphs (100% lossless & idempotent)
+    all_sents = []
+    source_blocks = [p.strip() for p in (node.get("paragraphs") or []) if (p or "").strip()]
+    if not source_blocks and (node.get("text") or "").strip():
+        source_blocks = [p.strip() for p in re.split(r"\n\s*\n", node["text"]) if p.strip()]
+    if not source_blocks:
+        source_blocks = [fr.get("text", "") for fr in story_frames]
+    for blk in source_blocks:
+        all_sents.extend(_split_sentences_local(blk))
+    if not all_sents:
+        return False
+
+    # Pack sentences greedily into ~target_shot_sec beats (only split very long multi-clause sentences > 2.1x target)
+    expanded = []
+    for s in all_sents:
+        wc = len(s.split())
+        if wc > target_words * 2.1:
+            # Split at semicolon / comma-conjunction near midpoint (avoid dangling em-dash)
+            clauses = re.split(r"(?<=;)\s+|,\s+(?=(?:and|but|while|as|then|yet|or|so)\b)", s)
+            if len(clauses) >= 2:
+                buf = ""
+                for cl in clauses:
+                    cand = f"{buf} {cl}".strip() if buf else cl.strip()
+                    if buf and len(cand.split()) > max_words:
+                        expanded.append(buf)
+                        buf = cl.strip()
+                    else:
+                        buf = cand
+                if buf:
+                    expanded.append(buf)
+                continue
+        expanded.append(s)
+
+    chunks = []
+    cur = ""
+    for s in expanded:
+        cand = f"{cur} {s}".strip() if cur else s
+        cur_w = len(cur.split()) if cur else 0
+        cand_w = len(cand.split())
+        if cur and (cand_w > max_words or (cur_w >= target_words * 0.72 and abs(cand_w - target_words) > abs(cur_w - target_words))):
+            chunks.append(cur)
+            cur = s
+        else:
+            cur = cand
+    if cur:
+        # Avoid tiny 1-3 word orphan shot at the end
+        if chunks and len(cur.split()) <= 4:
+            chunks[-1] = chunks[-1] + " " + cur
+        else:
+            chunks.append(cur)
+
+    roles = _beat_roles(node.get("role", "live"), len(chunks))
+    new_frames = []
+    cur_sec = 0.0
+    for i, text in enumerate(chunks):
+        dur = round(max(3.2, len(text.split()) / wps), 1)
+        end_sec = round(cur_sec + dur, 1)
+        new_frames.append({
+            "index": i + 1,
+            "kind": "story",
+            "beat_role": roles[min(i, len(roles) - 1)],
+            "start_sec": round(cur_sec, 1),
+            "end_sec": end_sec,
+            "duration_sec": dur,
+            "text": text,
+        })
+        cur_sec = end_sec
+
+    for cf in card_frames:
+        card_dur = float(cf.get("duration_sec") or (
+            vcfg.get("choice_card_sec", 11) if cf.get("kind") == "choice" else vcfg.get("ending_card_sec", 6)
+        ))
+        end_sec = round(cur_sec + card_dur, 1)
+        ncf = dict(cf)
+        ncf["index"] = len(new_frames) + 1
+        ncf["start_sec"] = round(cur_sec, 1)
+        ncf["end_sec"] = end_sec
+        ncf["duration_sec"] = card_dur
+        ncf.pop("storyboard", None)
+        new_frames.append(ncf)
+        cur_sec = end_sec
+
+    node["frames"] = new_frames
+    node["estimated_duration_sec"] = round(cur_sec, 1)
+    return True
 
 
 def _pick_hero_indices(story_frames, hero_count="all"):
@@ -187,7 +324,7 @@ def _clean_prompt_fragment(text, max_words=32):
     return s
 
 
-def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False):
+def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False, total_story_frames=7):
     """Build a deterministic, production-ready voiceover + audio + visual storyboard for one frame."""
     imgs = (cfg or {}).get("images") or {}
     style = (imgs.get("style") or "").strip()
@@ -212,6 +349,9 @@ def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False):
     )
     music_mood = BEAT_MUSIC_DEFAULTS.get(brole, "subtle cinematic tension bed")
     ambience = _baseline_ambience(loc, loc_desc, setting)
+    cont_mode = _infer_continuity_mode(
+        frame, int(frame.get("index", 1)), max(1, int(total_story_frames)), has_npc=bool(present_chars)
+    )
 
     if frame["kind"] == "story":
         ftext = frame.get("text", "")
@@ -259,6 +399,7 @@ def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False):
             },
             "visual": {
                 "animation_mode": anim_mode,
+                "continuity_mode": cont_mode,
                 "shot_type": shot_type,
                 "camera_move": cam_move,
                 "image_prompt": image_prompt,
@@ -336,13 +477,19 @@ def attach_baseline_storyboard(node, bible, cfg, vcfg, force=False):
     """Attach baseline production storyboard fields to every frame on a node (in-place)."""
     frames = node.get("frames") or []
     story_frames = [f for f in frames if f.get("kind") == "story"]
+    n_story = len(story_frames)
     hero_ids = _pick_hero_indices(story_frames, vcfg.get("hero_i2v_frames", "all"))
     for fr in frames:
         # Preserve already LLM-enriched frame storyboards unless force=True
         if not force and fr.get("storyboard", {}).get("source") == "llm":
+            if fr.get("kind") == "story" and "continuity_mode" not in (fr.get("storyboard", {}).get("visual") or {}):
+                present_chars = (node.get("visual_context") or {}).get("characters") or []
+                fr["storyboard"]["visual"]["continuity_mode"] = _infer_continuity_mode(
+                    fr, int(fr.get("index", 1)), max(1, n_story), has_npc=bool(present_chars)
+                )
             continue
         fr["storyboard"] = build_baseline_frame_storyboard(
-            fr, node, bible, cfg, is_hero=(fr.get("index") in hero_ids)
+            fr, node, bible, cfg, is_hero=(fr.get("index") in hero_ids), total_story_frames=n_story
         )
     return sorted(hero_ids)
 
@@ -415,15 +562,87 @@ def _character_sheets(bible, imgs):
     return sheets
 
 
+def _location_sheets(bible, imgs):
+    """Build 1 reusable empty-set Master Location Anchor per bible place so every episode
+    in the same location shares identical architecture, atmosphere, and palette."""
+    style = (imgs.get("style") or "").strip()
+    style_tail = f", {style}" if style else ""
+    setting = _clean_prompt_fragment((bible or {}).get("setting", ""), 26)
+    tone = _clean_prompt_fragment((bible or {}).get("tone", ""), 12)
+    sheets = {}
+    for pl in (bible or {}).get("places", []):
+        name = (pl.get("name") or "").strip()
+        if not name:
+            continue
+        desc = (pl.get("description") or "").strip()
+        conn = (pl.get("connection") or "").strip()
+        parts = [
+            f"wide establishing background environment set of {name}",
+            desc,
+            f"visible path leading toward {conn}" if conn else "",
+            f"world atmosphere: {setting}" if setting else "",
+            f"mood: {tone}" if tone else "",
+            "vertical 9:16 composition, empty environment background set, no characters, no people, no creatures, consistent lighting and landmark",
+        ]
+        prompt = ", ".join(p for p in parts if p) + f"{style_tail}, no text, no watermarks"
+        sheets[name] = {
+            "slug": _slug(name),
+            "name": name,
+            "description": desc,
+            "connection": conn,
+            "sheet_prompt": prompt,
+        }
+    return sheets
+
+
+def _node_continuity(node, nodes):
+    """Extract cross-episode branch & location transition links from the story graph."""
+    parent_id = node.get("parent")
+    cur_loc = (node.get("beat") or {}).get("location") or (node.get("visual_context") or {}).get("location", "")
+    parent_node = nodes.get(parent_id) if parent_id else None
+    parent_loc = (
+        (parent_node.get("beat") or {}).get("location", "")
+        if parent_node
+        else (node.get("parent_location") or "")
+    )
+    parent_last_idx = None
+    if parent_node:
+        p_story = [f for f in (parent_node.get("frames") or []) if f.get("kind") == "story"]
+        if p_story:
+            parent_last_idx = p_story[-1].get("index")
+    next_branches = []
+    for ch in node.get("choices", []):
+        tgt_id = ch.get("target")
+        tgt_node = nodes.get(tgt_id) if tgt_id else None
+        tgt_loc = (tgt_node.get("beat") or {}).get("location", "") if tgt_node else ""
+        next_branches.append({
+            "target": tgt_id,
+            "label": ch.get("label", ""),
+            "next_location": tgt_loc,
+            "changes_location": bool(tgt_loc and cur_loc and tgt_loc.lower() != cur_loc.lower()),
+        })
+    return {
+        "parent_id": parent_id,
+        "parent_location": parent_loc,
+        "location_slug": _slug(cur_loc),
+        "via_choice": node.get("via", ""),
+        "same_location_as_parent": bool(parent_loc and cur_loc and parent_loc.lower() == cur_loc.lower()),
+        "parent_last_story_frame": parent_last_idx,
+        "next_branches": next_branches,
+        "scene_anchor": node.get("scene_anchor", ""),
+    }
+
+
 def build_storyboard_document(story, cfg, vcfg, force_restyle=False):
     """Assemble the complete standalone storyboard.json document from a story dict."""
     bible = story.get("bible") or {}
     imgs = (cfg or {}).get("images") or {}
     min_dur = float(vcfg.get("min_duration_sec", 62))
     max_dur = float(vcfg.get("max_duration_sec", 88))
+    all_nodes = story.get("nodes") or {}
 
     shorts = {}
-    for nid, node in story.get("nodes", {}).items():
+    for nid, node in all_nodes.items():
         if not node.get("frames"):
             continue
         hero_ids = attach_baseline_storyboard(node, bible, cfg, vcfg, force=force_restyle)
@@ -436,6 +655,7 @@ def build_storyboard_document(story, cfg, vcfg, force_restyle=False):
             "estimated_duration_sec": est_dur,
             "monetization_ok": min_dur <= est_dur <= max_dur,
             "i2v_frame_indices": hero_ids,
+            "continuity": _node_continuity(node, all_nodes),
             "choices": node.get("choices", []),
             "visual_context": node.get("visual_context", {}),
             "frames": node.get("frames", []),
@@ -462,6 +682,7 @@ def build_storyboard_document(story, cfg, vcfg, force_restyle=False):
             "lora_weight": float(imgs.get("lora_weight", 0.85)),
         },
         "character_sheets": _character_sheets(bible, imgs),
+        "location_sheets": _location_sheets(bible, imgs),
         "cast_voices": _cast_voices(bible),
         "shorts": shorts,
     }
@@ -512,6 +733,25 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
     style_str = (imgs.get("style") or "").strip()
     motion_style_str = (imgs.get("motion_style") or "").strip()
 
+    cont = _node_continuity(node, story.get("nodes") or {})
+    if cont["parent_id"]:
+        via_txt = cont["via_choice"] or "continuing immediately from previous episode"
+        if cont["same_location_as_parent"]:
+            parent_line = f"Direct continuation inside {loc} from {cont['parent_id']} after choosing: '{via_txt}'"
+        else:
+            parent_line = f"Arriving in {loc} from {cont['parent_location'] or cont['parent_id']} after choosing: '{via_txt}'"
+    else:
+        parent_line = f"Series Episode 1 (opening scene establishing {loc})"
+
+    if cont["next_branches"]:
+        b_parts = []
+        for bi, nb in enumerate(cont["next_branches"], 1):
+            dest = f" -> moves to {nb['next_location']}" if nb["changes_location"] else f" -> stays in {loc}"
+            b_parts.append(f"Option {bi}: {nb['label']}{dest}")
+        upcoming_line = " | ".join(b_parts)
+    else:
+        upcoming_line = f"Final episode ending ({node.get('role', 'final')})"
+
     user = render(
         load_prompt(cfg, "storyboard_page.md"),
         setting=bible.get("setting", ""),
@@ -521,29 +761,38 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
         character_card=eff_char_card,
         location=loc,
         location_description=loc_desc or loc,
+        parent_transition_line=parent_line,
+        upcoming_branches_line=upcoming_line,
         characters_line="; ".join(chars_with_app) or "none (protagonist alone)",
         objects_line=", ".join(objs) or "none",
         n_story_frames=len(story_frames),
         frames_block="\n".join(frames_lines),
     )
 
-    system = "You are a precise cinematic director for vertical 9:16 interactive Short videos. Return strictly valid JSON."
+    system = "You are a precise cinematic director for vertical 9:16 interactive animated mini-series Shorts. Return strictly valid JSON."
+    min_tokens = max(2400, len(story_frames) * 320)
     plan = chat_json(
         cfg,
         system,
         user,
         ShortDirectorPlan,
-        num_predict=max(int((cfg.get("options") or {}).get("num_predict", 0)), 2400),
+        num_predict=max(int((cfg.get("options") or {}).get("num_predict", 0)), min_tokens),
         temperature=0.45,
         think=False,
     )
+
+    if (plan.scene_anchor or "").strip():
+        node["scene_anchor"] = plan.scene_anchor.strip()
 
     by_idx = {fd.index: fd for fd in plan.frames}
     bible_chars = bible.get("characters", [])
     style_anchor = style_str.split(",")[0].strip().lower() if style_str else ""
     motion_anchor = motion_style_str.split(",")[0].strip().lower() if motion_style_str else ""
+    n_story = len(story_frames)
     for fr in story_frames:
-        base = build_baseline_frame_storyboard(fr, node, bible, cfg, is_hero=(fr["index"] in hero_ids))
+        base = build_baseline_frame_storyboard(
+            fr, node, bible, cfg, is_hero=(fr["index"] in hero_ids), total_story_frames=n_story
+        )
         fd = by_idx.get(fr["index"])
         if fd:
             is_hero = fr["index"] in hero_ids
@@ -557,6 +806,9 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
             mot_p = (fd.motion_prompt or "").strip()
             if is_hero and motion_style_str and motion_anchor and motion_anchor not in mot_p.lower():
                 mot_p = f"{mot_p.rstrip('.')}. {motion_style_str}."
+            cm = (fd.continuity_mode or "").strip().lower()
+            if cm not in VALID_CONTINUITY_MODES:
+                cm = base["visual"]["continuity_mode"]
             base["voiceover"]["delivery"] = fd.delivery
             base["voiceover"]["segments"] = parse_voiceover_segments(
                 fr.get("text", ""), fd.delivery, chars, bible_chars
@@ -564,6 +816,7 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
             base["audio"]["ambience"] = plan.ambience
             base["audio"]["music_mood"] = fd.music_mood
             base["audio"]["sfx"] = fd.sfx or base["audio"]["sfx"]
+            base["visual"]["continuity_mode"] = cm
             base["visual"]["shot_type"] = fd.shot_type
             base["visual"]["camera_move"] = fd.camera_move
             base["visual"]["image_prompt"] = img_p
@@ -593,6 +846,8 @@ def main():
     ap.add_argument("--enrich", action="store_true", help="Use LLM to craft bespoke FLUX/I2V/SFX prompts (1 JSON call/Short)")
     ap.add_argument("--node", nargs="+", help="Process only specific node id(s), e.g. n001")
     ap.add_argument("--limit", type=int, default=0, help="Process at most N Shorts when enriching")
+    ap.add_argument("--resplit-shots", action="store_true", help="Re-segment episodes into crisp ~4.5-5.5s cartoon shots (1:1 with 5s I2V clips, zero ping-pong)")
+    ap.add_argument("--target-shot-sec", type=float, default=5.0, help="Target duration per story shot when --resplit-shots is set (default: 5.0s)")
     ap.add_argument("--force", action="store_true", help="Re-apply style / re-enrich already directed nodes")
     args = ap.parse_args()
 
@@ -617,6 +872,14 @@ def main():
 
     vcfg = video_spec(cfg)
     nodes = story.get("nodes") or {}
+
+    if args.resplit_shots:
+        target_nodes = [nodes[nid] for nid in args.node] if args.node else list(nodes.values())
+        resplit_cnt = 0
+        for node in target_nodes:
+            if resplit_node_shots(node, vcfg, target_shot_sec=args.target_shot_sec):
+                resplit_cnt += 1
+        print(f"Re-segmented {resplit_cnt} episode(s) into ~{args.target_shot_sec:.1f}s cinematic shots.", flush=True)
 
     if args.enrich:
         if args.node:
