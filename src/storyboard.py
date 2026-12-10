@@ -509,11 +509,15 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
             f"Frame {fr['index']} [{fr.get('beat_role', 'story').upper()} | {fr.get('duration_sec', 8)}s | {mode}]: {fr.get('text', '')}"
         )
 
+    style_str = (imgs.get("style") or "").strip()
+    motion_style_str = (imgs.get("motion_style") or "").strip()
+
     user = render(
         load_prompt(cfg, "storyboard_page.md"),
         setting=bible.get("setting", ""),
         tone=bible.get("tone", "") or "cinematic suspense",
-        style=imgs.get("style") or "cinematic realistic dark thriller, moody volumetric lighting, 35mm film grain",
+        style=style_str or "cinematic realistic dark thriller, moody volumetric lighting, 35mm film grain",
+        motion_style=motion_style_str or "subtle natural atmospheric motion, steady camera, no sudden cuts",
         character_card=eff_char_card,
         location=loc,
         location_description=loc_desc or loc,
@@ -529,18 +533,30 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
         system,
         user,
         ShortDirectorPlan,
-        num_predict=min(int((cfg.get("options") or {}).get("num_predict", 1400)), 1800) if int((cfg.get("options") or {}).get("num_predict", 0)) >= 1200 else 1500,
+        num_predict=max(int((cfg.get("options") or {}).get("num_predict", 0)), 2400),
         temperature=0.45,
         think=False,
     )
 
     by_idx = {fd.index: fd for fd in plan.frames}
     bible_chars = bible.get("characters", [])
+    style_anchor = style_str.split(",")[0].strip().lower() if style_str else ""
+    motion_anchor = motion_style_str.split(",")[0].strip().lower() if motion_style_str else ""
     for fr in story_frames:
         base = build_baseline_frame_storyboard(fr, node, bible, cfg, is_hero=(fr["index"] in hero_ids))
         fd = by_idx.get(fr["index"])
         if fd:
             is_hero = fr["index"] in hero_ids
+            img_p = (fd.image_prompt or "").strip().rstrip(".")
+            if "9:16" not in img_p.lower():
+                img_p = f"{img_p}, vertical 9:16 composition, upper-middle centered"
+            if style_str and style_anchor and style_anchor not in img_p.lower():
+                img_p = f"{img_p}, {style_str}"
+            if "no text" not in img_p.lower():
+                img_p = f"{img_p}, no text, no watermarks"
+            mot_p = (fd.motion_prompt or "").strip()
+            if is_hero and motion_style_str and motion_anchor and motion_anchor not in mot_p.lower():
+                mot_p = f"{mot_p.rstrip('.')}. {motion_style_str}."
             base["voiceover"]["delivery"] = fd.delivery
             base["voiceover"]["segments"] = parse_voiceover_segments(
                 fr.get("text", ""), fd.delivery, chars, bible_chars
@@ -550,8 +566,8 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
             base["audio"]["sfx"] = fd.sfx or base["audio"]["sfx"]
             base["visual"]["shot_type"] = fd.shot_type
             base["visual"]["camera_move"] = fd.camera_move
-            base["visual"]["image_prompt"] = fd.image_prompt
-            base["visual"]["motion_prompt"] = fd.motion_prompt if is_hero else f"FFmpeg 2.5D Ken Burns: {fd.camera_move}"
+            base["visual"]["image_prompt"] = img_p
+            base["visual"]["motion_prompt"] = mot_p if is_hero else f"FFmpeg 2.5D Ken Burns: {fd.camera_move}"
             base["source"] = "llm"
         fr["storyboard"] = base
 
@@ -623,12 +639,27 @@ def main():
         for i, node in enumerate(todo, 1):
             t0 = time.time()
             print(f"[{i}/{len(todo)}] directing {node['id']} ({len(node['frames'])} frames)...", flush=True)
-            enrich_node_with_llm(cfg, story, node, vcfg)
+            last_err = None
+            for attempt in range(1, 4):
+                try:
+                    enrich_node_with_llm(cfg, story, node, vcfg)
+                    last_err = None
+                    break
+                except Exception as e:
+                    last_err = e
+                    print(f"  [retry {attempt}/3] {node['id']} error: {e}", flush=True)
+                    if attempt < 3:
+                        time.sleep(5)
+            if last_err is not None:
+                raise last_err
             save_story(cfg, story)
             save_storyboard(cfg, story, vcfg)
             print(f"  done in {time.time() - t0:.1f}s", flush=True)
 
-    sb_path, doc = save_storyboard(cfg, story, vcfg, force_restyle=(bool(args.style_file) or args.force))
+    sb_path, doc = save_storyboard(
+        cfg, story, vcfg,
+        force_restyle=(bool(args.style_file) or args.force) and not args.enrich,
+    )
     save_story(cfg, story)
     export_md(cfg, story)
     total_shorts = len(doc["shorts"])

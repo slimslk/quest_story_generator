@@ -7,7 +7,7 @@
 #      uv run python src/make_plan.py --config config.t4.yaml --story stories/akrum.yaml
 #   (либо раскомментировать host ниже)
 
-host: "https://technique-systems-officially-sellers.trycloudflare.com"
+host: "https://cardiovascular-functions-cassette-missouri.trycloudflare.com"
 model: "qwen3:14b"          # ~9.3 GB VRAM (влезает целиком в T4 16 GB); альтернатива: "qwen3:8b"
 think: false
 verbosity: 1                # 0 = тихо, 1 = прогресс, 2 = также текст страниц и статистика токенов
