@@ -1,10 +1,60 @@
 # Python-generated files
 __pycache__/
 *.py[oc]
+*.pyo
+*.pyd
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Virtual environments
-.venv
+.venv/
+venv/
+env/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# macOS & OS files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+
+# IDE / Editors
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+
+# Jupyter / Colab checkpoints
+.ipynb_checkpoints/
+
+# Generated story outputs, renders & local data
+out/
+data/
+assets/audio/*.mp3
+assets/audio/*.wav
+assets/audio/*.ogg
+assets/audio/*.m4a
+*.mp4
+*.mov
+*.mkv
+*.mp3
+*.wav
+*.zip
+
+# Logs & temporary files
+*.log
+tmp/
