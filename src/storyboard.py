@@ -325,40 +325,144 @@ def _clean_prompt_fragment(text, max_words=32):
     return s
 
 
-# Distinct cinematic camera angles so consecutive shots NEVER look like copies or tiny crops
-CINEMATIC_SHOT_CYCLE = [
-    ("wide establishing shot, full-body character small in vast environment, back three-quarter view", "slow crane push-in"),
-    ("medium side-profile tracking shot, character moving left-to-right across frame", "smooth lateral tracking"),
-    ("low-angle ground-level shot looking up past foreground water/terrain at hunched character", "slow tilt up"),
-    ("tight over-the-shoulder POV shot looking down at ground/object of interest", "slow push-in on detail"),
-    ("extreme close-up on character hands reaching and interacting with object", "subtle handheld drift"),
-    ("dramatic close-up portrait of character face and eyes reacting sharply, side rim lighting", "tight suspense push-in"),
-    ("wide reverse-angle shot looking away from character into misty distance where threat lurks", "slow pan across mist"),
-    ("dutch-angle dynamic medium shot, character crouched in tense defensive stance", "creeping zoom-in"),
-    ("dramatic wide cliffhanger shot from behind character facing the glowing path ahead", "slow pull-back reveal"),
+# Distinct middle-shot fallbacks (waist-up / low-angle / OTS / dutch-angle — avoids repetitive standing portraits & extra-leg glitches)
+CINEMATIC_MEDIUM_CYCLE = [
+    ("medium waist-up three-quarter tracking shot, character moving forward with urgent body language", "smooth lateral tracking", "hero_in_set", "continue_prev"),
+    ("dramatic low-angle medium shot looking up past foreground terrain at hunched character in motion", "slow tilt up", "hero_in_set", "continue_prev"),
+    ("tight over-the-shoulder medium shot looking past character shoulder into ominous environment ahead", "forward drift", "hero_in_set", "reaction_reverse"),
+    ("dutch-angle dynamic medium shot, character crouched low in tense defensive stance", "creeping zoom-in", "hero_in_set", "continue_prev"),
 ]
 
+_OBJECT_INSERT_RE = re.compile(
+    r"\b(?:glint|gleam|metal|hook|key|note|coin|letter|blade|knife|ring|symbol|sigil|mark|scratch|clue|device|badge|shard|amulet|scroll|blood|footprints?|tracks?|half-buried|buried in|lying in|resting on|carved into|rusted|etched)\b",
+    re.I,
+)
+_DISTANT_POV_RE = re.compile(
+    r"\b(?:distant|echoes?|echoing|far away|horizon|voices?,?\s+growing|approaching|looms? in|from afar|across the|in the distance|something large|shadow shifts?|watching (?:you|from))\b",
+    re.I,
+)
+_HANDS_ACTION_RE = re.compile(
+    r"\b(?:pull(?:s|ing)?|grab(?:s|bing)?|grasp(?:s|ing)?|pick(?:s|ing)?\s+up|reach(?:es|ing)?|crouch(?:es|ing)?\s+low|lift(?:s|ing)?|pry(?:ing)?|open(?:s|ing)?|turn(?:s|ing)?\s+the|fingers?|hands?|clutch(?:es|ing)?|grip(?:s|ping)?)\b",
+    re.I,
+)
+_FACE_REACTION_RE = re.compile(
+    r"\b(?:eyes?\s+(?:scan|widen|narrow|dart|fix|lock)|warm to the touch|cold to the touch|pulse|heart\s+(?:pounds?|pounding|races?)|breath\s+(?:catches|hitches)|staring|dread|shivers?|listen(?:s|ing)?|gasp(?:s|ing)?|realize)\b",
+    re.I,
+)
+_LOWER_BODY_CLAUSE_RE = re.compile(
+    r"[^.;,]*\b(?:legs?|toes?|feet|foot|boots?|shoes?|knees?|ankles?|sandals?)\b[^.;,]*[.;,]?",
+    re.I,
+)
 
-def _pick_cinematic_shot(brole, idx, total_story):
-    """Return a distinct (shot_type, camera_move, delivery) guaranteed to vary from shot to shot."""
+
+def _trim_lower_body_cues(char_card):
+    """For close-up shots (face/eyes/hands), strip leg/foot/knee mentions so diffusion models
+    do not hallucinate extra limbs inside a portrait or hand close-up."""
+    if not char_card:
+        return ""
+    cleaned = _LOWER_BODY_CLAUSE_RE.sub("", char_card)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,;.")
+    return cleaned or _clean_prompt_fragment(char_card, 18)
+
+
+def _to_visual_action(text, max_words=28, third_person=True):
+    """Turn 2nd-person narration into crisp visual scene description."""
+    s = _clean_prompt_fragment(text, max_words=max_words)
+    if third_person:
+        s = re.sub(r"\byour\b", "the character's", s, flags=re.I)
+        s = re.sub(r"\byourself\b", "themselves", s, flags=re.I)
+        s = re.sub(r"\bYou\b", "The character", s)
+        s = re.sub(r"\byou\b", "the character", s)
+    return s
+
+
+def _pick_cinematic_shot(frame, idx, total_story, has_npc=False, prev_ref_mode=None):
+    """Content-aware, 100% genre-agnostic film-grammar shot & reference-mode selector.
+    Returns (shot_type, camera_move, delivery, ref_mode, continuity_mode)."""
+    brole = (frame.get("beat_role") or frame.get("kind") or "story").lower()
+    ftext = (frame.get("text") or "").strip()
     _, _, delivery = BEAT_SHOT_DEFAULTS.get(brole, ("medium shot", "slow push-in", "steady, immersive"))
+
+    # 1. Opening establishing shot: always place character in the vast set
     if idx == 1:
-        st, cm = CINEMATIC_SHOT_CYCLE[0]
-        return st, cm, delivery
+        rm = "hero_with_npc" if has_npc else "hero_in_set"
+        return (
+            "wide establishing shot, character framed small in vast atmospheric environment, back three-quarter view, deep sense of scale",
+            "slow crane push-in",
+            delivery,
+            rm,
+            "establishing",
+        )
+
+    # 2. Final cliffhanger / transition-out shot
     if idx >= total_story:
-        st, cm = CINEMATIC_SHOT_CYCLE[-1]
-        return st, cm, delivery
-    mid = CINEMATIC_SHOT_CYCLE[1:-1]
-    st, cm = mid[(idx - 2) % len(mid)]
-    return st, cm, delivery
+        rm = "hero_with_npc" if has_npc else "hero_in_set"
+        return (
+            "dramatic wide cliffhanger shot from behind character facing the ominous path ahead",
+            "slow pull-back reveal",
+            delivery,
+            rm,
+            "transition_out",
+        )
+
+    # 3. Content-aware middle shots (insert object / hands / face reaction / distant POV)
+    has_obj = bool(_OBJECT_INSERT_RE.search(ftext))
+    has_hands = bool(_HANDS_ACTION_RE.search(ftext))
+    has_pov = bool(_DISTANT_POV_RE.search(ftext))
+    has_face = bool(_FACE_REACTION_RE.search(ftext))
+
+    # Pure macro object insert (NO protagonist in ref -> sharp object focus, zero blur/cloning!)
+    if has_obj and not has_hands and not has_pov and prev_ref_mode != "set_only":
+        return (
+            "sharp macro close-up insert shot focused tightly on the object/detail on the ground, crisp foreground texture, blurred atmospheric background, NO character in frame",
+            "slow macro push-in",
+            delivery,
+            "set_only",
+            "insert_detail",
+        )
+
+    # Tight hands / interaction close-up (protagonist ref ONLY -> clean anatomy on hands/upper torso)
+    if has_hands and prev_ref_mode != "hands_closeup":
+        return (
+            "tight close-up shot of the character's hands and upper torso interacting closely with the object, dramatic rim lighting",
+            "subtle handheld push-in",
+            delivery,
+            "hero_closeup",
+            "insert_detail",
+        )
+
+    # Wide ominous environment / distant threat POV (NO protagonist in ref -> pure eerie world!)
+    if has_pov and prev_ref_mode != "set_only":
+        return (
+            "wide atmospheric POV environment shot looking deep into the misty distance where a threat or mystery lurks, dramatic depth, NO protagonist in frame",
+            "slow creeping pan across environment",
+            delivery,
+            "set_only",
+            "reaction_reverse",
+        )
+
+    # Dramatic face & eyes reaction close-up (protagonist ref ONLY -> expressive acting!)
+    if has_face and prev_ref_mode != "hero_closeup":
+        return (
+            "dramatic close-up portrait of the character's face and eyes reacting sharply with tension, strong neon/rim side lighting, dark shallow background",
+            "tight suspense push-in",
+            delivery,
+            "hero_closeup",
+            "reaction_reverse",
+        )
+
+    # 4. Rotating waist-up / low-angle / OTS / dutch-angle medium shots (avoids repetitive standing full-body)
+    st, cm, rm, cont_m = CINEMATIC_MEDIUM_CYCLE[(idx - 2) % len(CINEMATIC_MEDIUM_CYCLE)]
+    if has_npc:
+        rm = "hero_with_npc"
+    return st, cm, delivery, rm, cont_m
 
 
-def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False, total_story_frames=7):
+def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False, total_story_frames=7, prev_ref_mode=None):
     """Build a deterministic, production-ready voiceover + audio + visual storyboard for one frame."""
     imgs = (cfg or {}).get("images") or {}
     style = (imgs.get("style") or "").strip()
     neg_prompt = (imgs.get("negative_prompt") or "").strip()
-    motion_style = (imgs.get("motion_style") or "").strip()
     char_card = (
         (imgs.get("character_card") or "").strip()
         or ((bible or {}).get("protagonist_appearance") or "").strip()
@@ -373,45 +477,79 @@ def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False, tota
     char_app_map = {c.get("name", ""): (c.get("appearance") or "").strip() for c in bible_chars}
 
     brole = frame.get("beat_role", frame.get("kind", "story"))
-    shot_type, cam_move, delivery = _pick_cinematic_shot(
-        brole, int(frame.get("index", 1)), max(1, int(total_story_frames))
+    shot_type, cam_move, delivery, ref_mode, cont_mode = _pick_cinematic_shot(
+        frame, int(frame.get("index", 1)), max(1, int(total_story_frames)),
+        has_npc=bool(present_chars), prev_ref_mode=prev_ref_mode,
     )
     music_mood = BEAT_MUSIC_DEFAULTS.get(brole, "subtle cinematic tension bed")
     ambience = _baseline_ambience(loc, loc_desc, setting)
-    cont_mode = _infer_continuity_mode(
-        frame, int(frame.get("index", 1)), max(1, int(total_story_frames)), has_npc=bool(present_chars)
-    )
 
     if frame["kind"] == "story":
         ftext = frame.get("text", "")
         vo_segs = parse_voiceover_segments(ftext, delivery, present_chars, bible_chars)
         sfx = _extract_baseline_sfx(ftext, limit=2)
         anim_mode = "i2v" if is_hero else "ken_burns"
+        vis_action = _to_visual_action(ftext, max_words=28, third_person=(ref_mode != "set_only"))
+        short_loc = _clean_prompt_fragment(loc_desc, 16)
+        short_tone = _clean_prompt_fragment(tone, 10)
+        eff_style = style or "cinematic film still, moody volumetric lighting, detailed textures, shallow depth of field"
 
-        prompt_parts = [
-            f"{shot_type}, vertical 9:16 composition",
-            f"location: {loc} ({_clean_prompt_fragment(loc_desc, 20)})" if loc_desc else f"location: {loc}",
-            f"action: {_clean_prompt_fragment(ftext, 28)}",
-        ]
-        if present_chars:
-            c_descs = [
-                f"{cn} ({char_app_map[cn]})" if char_app_map.get(cn) else cn
-                for cn in present_chars
+        if ref_mode == "set_only":
+            # Pure environment / macro object insert: NEVER mention protagonist so Kontext stays razor-sharp!
+            prompt_parts = [
+                f"{shot_type}, vertical 9:16 composition",
+                f"scene focus: {vis_action}",
+                f"environment: {loc} ({short_loc})" if short_loc else f"environment: {loc}",
+                f"mood: {short_tone}",
+                eff_style,
+                "crisp sharp focal detail, no characters, no people, no protagonist in frame, clean uncluttered lower third, no text, no watermarks",
             ]
-            prompt_parts.append(f"characters visible: {'; '.join(c_descs)}")
-        if char_card:
-            prompt_parts.append(f"protagonist: {char_card}")
-        prompt_parts.append(f"mood: {_clean_prompt_fragment(tone, 14)}")
-        if style:
-            prompt_parts.append(style)
+        elif ref_mode == "hero_closeup":
+            # Tight face/eyes/hands close-up: strip leg/toe/knee details so model never hallucinates stray limbs!
+            upper_card = _trim_lower_body_cues(char_card)
+            prompt_parts = [
+                f"{shot_type}, vertical 9:16 composition",
+                f"action: {vis_action}",
+                f"character upper features: {upper_card}" if upper_card else "",
+                f"background atmosphere: {loc}, {short_tone}",
+                eff_style,
+                "crisp sharp focus on face/hands in upper-middle frame, clean uncluttered lower third, no text, no watermarks",
+            ]
         else:
-            prompt_parts.append("cinematic film still, moody volumetric lighting, detailed textures, shallow depth of field")
-        prompt_parts.append("main subject framed in upper-middle center, clean uncluttered lower third, no text, no watermarks")
+            prompt_parts = [
+                f"{shot_type}, vertical 9:16 composition",
+                f"action: {vis_action}",
+                f"location: {loc} ({short_loc})" if short_loc else f"location: {loc}",
+            ]
+            if present_chars:
+                c_descs = [
+                    f"{cn} ({char_app_map[cn]})" if char_app_map.get(cn) else cn
+                    for cn in present_chars
+                ]
+                prompt_parts.append(f"characters visible: {'; '.join(c_descs)}")
+            if char_card:
+                prompt_parts.append(f"protagonist: {char_card}")
+            prompt_parts.extend([
+                f"mood: {short_tone}",
+                eff_style,
+                "anatomically accurate natural pose, crisp silhouette framed in upper-middle center, clean uncluttered lower third, no text, no watermarks",
+            ])
+
         image_prompt = ", ".join(p for p in prompt_parts if p)
 
         if anim_mode == "i2v":
-            m_tail = f" {motion_style}." if motion_style else " Subtle natural atmospheric motion (drifting dust, shifting light, restrained physical movement), steady camera, no sudden cuts."
-            motion_prompt = f"{cam_move.capitalize()} through {loc}.{m_tail}"
+            # Pure physical action + camera move (NO static style/flickering spam that causes noisy static I2V!)
+            motion_action = _to_visual_action(ftext, max_words=24, third_person=True).rstrip(".")
+            if ref_mode == "set_only":
+                motion_prompt = (
+                    f"{cam_move.capitalize()}. {motion_action}. "
+                    f"Natural atmospheric motion in {loc}: drifting mist, gently rippling water and swaying foliage, smooth steady camera, consistent lighting."
+                )
+            else:
+                motion_prompt = (
+                    f"{cam_move.capitalize()}. {motion_action}. "
+                    f"Smooth natural character body and cloth movement, subtle drifting mist and environment motion, steady camera, consistent character anatomy and lighting."
+                )
         else:
             motion_prompt = f"FFmpeg 2.5D Ken Burns: {cam_move} (5% smooth scale/pan across {frame.get('duration_sec', 8)}s)"
 
@@ -429,6 +567,7 @@ def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False, tota
             "visual": {
                 "animation_mode": anim_mode,
                 "continuity_mode": cont_mode,
+                "ref_mode": ref_mode,
                 "shot_type": shot_type,
                 "camera_move": cam_move,
                 "image_prompt": image_prompt,
@@ -508,18 +647,32 @@ def attach_baseline_storyboard(node, bible, cfg, vcfg, force=False):
     story_frames = [f for f in frames if f.get("kind") == "story"]
     n_story = len(story_frames)
     hero_ids = _pick_hero_indices(story_frames, vcfg.get("hero_i2v_frames", "all"))
+    prev_rm = None
     for fr in frames:
         # Preserve already LLM-enriched frame storyboards unless force=True
         if not force and fr.get("storyboard", {}).get("source") == "llm":
-            if fr.get("kind") == "story" and "continuity_mode" not in (fr.get("storyboard", {}).get("visual") or {}):
+            vis = fr.get("storyboard", {}).get("visual") or {}
+            if fr.get("kind") == "story":
                 present_chars = (node.get("visual_context") or {}).get("characters") or []
-                fr["storyboard"]["visual"]["continuity_mode"] = _infer_continuity_mode(
-                    fr, int(fr.get("index", 1)), max(1, n_story), has_npc=bool(present_chars)
-                )
+                if "continuity_mode" not in vis:
+                    vis["continuity_mode"] = _infer_continuity_mode(
+                        fr, int(fr.get("index", 1)), max(1, n_story), has_npc=bool(present_chars)
+                    )
+                if "ref_mode" not in vis:
+                    _, _, _, inferred_rm, _ = _pick_cinematic_shot(
+                        fr, int(fr.get("index", 1)), max(1, n_story),
+                        has_npc=bool(present_chars), prev_ref_mode=prev_rm,
+                    )
+                    vis["ref_mode"] = inferred_rm
+                prev_rm = vis.get("ref_mode")
             continue
-        fr["storyboard"] = build_baseline_frame_storyboard(
-            fr, node, bible, cfg, is_hero=(fr.get("index") in hero_ids), total_story_frames=n_story
+        sb = build_baseline_frame_storyboard(
+            fr, node, bible, cfg, is_hero=(fr.get("index") in hero_ids),
+            total_story_frames=n_story, prev_ref_mode=prev_rm,
         )
+        fr["storyboard"] = sb
+        if fr.get("kind") == "story":
+            prev_rm = (sb.get("visual") or {}).get("ref_mode")
     return sorted(hero_ids)
 
 
@@ -818,9 +971,11 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
     style_anchor = style_str.split(",")[0].strip().lower() if style_str else ""
     motion_anchor = motion_style_str.split(",")[0].strip().lower() if motion_style_str else ""
     n_story = len(story_frames)
+    prev_rm = None
     for fr in story_frames:
         base = build_baseline_frame_storyboard(
-            fr, node, bible, cfg, is_hero=(fr["index"] in hero_ids), total_story_frames=n_story
+            fr, node, bible, cfg, is_hero=(fr["index"] in hero_ids),
+            total_story_frames=n_story, prev_ref_mode=prev_rm,
         )
         fd = by_idx.get(fr["index"])
         if fd:
@@ -833,8 +988,6 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
             if "no text" not in img_p.lower():
                 img_p = f"{img_p}, no text, no watermarks"
             mot_p = (fd.motion_prompt or "").strip()
-            if is_hero and motion_style_str and motion_anchor and motion_anchor not in mot_p.lower():
-                mot_p = f"{mot_p.rstrip('.')}. {motion_style_str}."
             cm = (fd.continuity_mode or "").strip().lower()
             if cm not in VALID_CONTINUITY_MODES:
                 cm = base["visual"]["continuity_mode"]
@@ -852,6 +1005,7 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
             base["visual"]["motion_prompt"] = mot_p if is_hero else f"FFmpeg 2.5D Ken Burns: {fd.camera_move}"
             base["source"] = "llm"
         fr["storyboard"] = base
+        prev_rm = (base.get("visual") or {}).get("ref_mode")
 
     # Ensure card frame also shares the LLM ambience
     for fr in frames:
