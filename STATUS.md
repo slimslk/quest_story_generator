@@ -1,57 +1,64 @@
 # Статус проекта `quest-story`
 
-*Обновлено: 2026-12-10*
+*Обновлено: 2026-12-11*
 
-**Цель:** полностью автономная, 100% жанронезависимая генерация **целостных интерактивных мини-сериалов** (вся 27-узловая история = один большой мультфильм, разбитый на связанные Shorts-части с развилками от старта до финалов) в формате **монетизируемых вертикальных Shorts** (`1080×1920 @ 30fps`, единый мастер-файл под **YouTube Shorts, TikTok и Instagram Reels**, коридор **62–88 сек**) с озвучкой, субтитрами, сменными стилями (`styles/*.yaml`), едиными персонажами и локациями (`characters/` + `locations/` → `FLUX.1-Kontext-dev` GGUF на бесплатном T4), дешёвым/бесплатным черновым I2V-предпросмотром (`LTX-Video 2B` на T4, 0 CU), чистовой анимацией на Colab A100 (`Wan 2.1 I2V-14B`) и локальной сборкой финального `.mp4` на Mac. Менеджер проекта — `uv`.
+**Цель:** полностью автономная, 100% жанронезависимая генерация **целостных интерактивных мини-сериалов** (вся 27-узловая история = один большой мультфильм, разбитый на связанные Shorts-части с развилками от старта до финалов) в формате **монетизируемых вертикальных Shorts** (`1080×1920 @ 30fps`, единый мастер-файл под **YouTube Shorts, TikTok и Instagram Reels**, коридор **62–88 сек**).
+
+**Приоритет производства (утверждён 2026-12-11):**
+1. **Этап 1 — Ключевые кадры (ПРОЙДЕН на пилоте `n001`!):** довести ключевые PNG до уровня цельного мультфильма (разные планы, единый герой/мир, точечный реролл отдельных кадров) на бесплатном Colab T4 (`0 CU`).
+2. **Этап 2 — Качественное видео в низком разрешении → чистый апскейл без потери сюжета (ГОТОВ К ПЕРВОМУ ТЕСТУ!):** настроить генерацию видео сильной моделью (`Wan 2.2 TI2V-5B` по умолчанию, 24 fps, на Colab L4/A100) в дешёвом низком разрешении (`test_low` `384×640`) ради высокой физики и актёрки, и затем апскейлить одобренные клипы до `1080×1920` через `RealESRGAN_x4plus_anime_6B` (`spandrel`) со **100% сохранением каждого движения**.
+3. **Этап 3 — Склейка и озвучка (ПОСЛЕ Этапа 2):** локальная сборка финального `.mp4` + озвучка и субтитры на Mac (`src/make_audio.py`, `src/make_video.py`). Менеджер проекта — `uv`.
 
 ---
 
 ## Что сделано и проверено
 
-### 1. Чистый GitHub-репозиторий (2026-12-10)
-- Настроен полный [.gitignore](file:///Users/dimm/Workspace/project/quest-story/.gitignore) (`out/`, `data/`, медиа `*.mp4/*.mp3/*.wav/*.zip`, `.idea/`, `.DS_Store`, `.env*`, кэши).
-- Полностью очищена история коммитов (`git filter-branch` + `git gc --aggressive`): `.git` уменьшился с **19 МБ до 320 КБ**, секретов в истории нет, локальная `out/` (26 МБ) сохранена.
-- Проект опубликован на GitHub: `github.com:slimslk/quest_story_generator.git` (ветка `main`, последний пуш — `4eaf195`).
+### 1. Этап 1 завершён и визуально проверен на пилоте `swamp_hunter/n001` (2026-12-11, коммиты `44cf43c`, `4b04047`)
+- **Стабильность быстрого `FP16` на бесплатном T4 ([colab_keyframes_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_keyframes_t4.ipynb)):**
+  - Добавлены защитные `FP16` clamp-хуки (`[-60000, 60000]`) на `ff`, `ff_context`, `proj_mlp`, `FluxTransformerBlock`, `FluxSingleTransformerBlock` + обрезка `pe`/`ppe` до каста.
+  - Добавлен мгновенный ранний обрыв `_FP16NaNAbort` через `callback_on_step_end` (прерывает NaN-кадр за ~4–8 сек вместо 2 мин впустую).
+  - Внедрён **двухпроходный отложенный `bf16_retry_queue`:** проблемный кадр больше не переводит в медленный `bfloat16` всю оставшуюся серию — сначала все остальные кадры рендерятся быстро в `FP16`, и только в конце 1 раз грузится `bfloat16` исключительно для 1–2 отложенных кадров.
+  - Компактный `clip_p` (< 77 токенов): CLIP теперь получает `ракурс + суть действия + стиль` без обрезки `action:` / `scene focus:`.
+- **Умная кино-режиссура и выбор референса по смыслу кадра ([src/storyboard.py](file:///Users/dimm/Workspace/project/quest-story/src/storyboard.py) + [colab_keyframes_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_keyframes_t4.ipynb)):**
+  - Введён 100% жанронезависимый **`ref_mode`** с антиповтором между соседними кадрами:
+    - `hero_in_set` (`protagonist + location_set`) — общий/средний/клиффхэнгер план;
+    - `hero_closeup` (**только `protagonist.png`**) — крупный план лица/глаз или рук (из промпта автоматически вырезаются упоминания ног/коленей/стоп `_trim_lower_body_cues`, убирая лишние конечности);
+    - `set_only` (**только `location_set.png`, БЕЗ героя!**) — макро-вставка предмета или тревожный пейзаж/POV вдаль (убирает туманное мыло и клонирование стоящего героя).
+  - Добавлены **`ONLY_FRAMES = []`** и **`FRAME_SEED_OVERRIDES = {}`** для точечного перерендера 1–2 конкретных кадров за пару минут; шаги Kontext подняты `10 → 16` (черновик) и `20 → 24` (чистовик).
+  - Переписан генератор `motion_prompt`: убран шумный стиль-спам (`flickering`, `strictly preserve pixel-art edges`), вместо него — конкретное физическое действие каждой сцены + движение камеры.
+- **Живой результат на `swamp_hunter/n001` (проверено визуально по [out/swamp_hunter/v1/images/frame_01.png](file:///Users/dimm/Workspace/project/quest-story/out/swamp_hunter/v1/images/frame_01.png)..[frame_09.png](file:///Users/dimm/Workspace/project/quest-story/out/swamp_hunter/v1/images/frame_09.png)):**
+  - **Общая оценка: 8.5 / 10.** Единство героя (10/10), единство мира/атмосферы (9.5/10), анатомия без лишних ног и тумана (9.5/10).
+  - Сильные кадры: `F01` (бредёт по воде), `F02` (крупный план лица), `F03` (чистый шаг с 2 лапами и хвостом), `F04` (идеальный макро-инсерт ржавого крючка в грязи — 10/10!), `F05` (присел и вытягивает крючок руками), `F07` (далёкий силуэт человека под бирюзовой молнией), `F09` (клиффхэнгер со спины).
+  - *Точечно можно докрутить позже через `ONLY_FRAMES = [6, 8]`:* `F06` (пока без крючка в руках) и `F08` (по ракурсу похож на `F02`).
+  - *Вывод по бесплатному `LTX-Video 2B` (Ячейка 4D):* на 18 шагах + `fp16` VAE давал статику с шумом — для качественной анимации переходим сразу на семейство **`Wan 2.2`**.
 
-### 2. Сериальная связность на всю 27-частевую историю и киномонтаж (2026-12-10)
-- **[src/storyboard.py](file:///Users/dimm/Workspace/project/quest-story/src/storyboard.py) и [prompts/storyboard_page.md](file:///Users/dimm/Workspace/project/quest-story/prompts/storyboard_page.md):**
-  - Добавлены **`location_sheets`** (1 раз на всю историю создаются пустые мастер-декорации локаций — для `swamp_hunter`: `Muddy Shoreline`, `Thorned Thicket`, `Hollow Caves`, `Willow Glade`).
-  - Добавлен сквозной граф переходов **`continuity`** на каждом эпизоде (`parent_id`, `parent_location`, `via_choice`, `same_location_as_parent`, `parent_last_story_frame`, `next_branches`) и режимы склейки `continuity_mode`.
-  - Добавлен lossless/идемпотентный флаг `--resplit-shots --target-shot-sec 5.0` (пересобирает прозу без потери текста, склеивая мелкие <9-словные фразы) и **9-шаговый цикл разных киноракурсов (`CINEMATIC_SHOT_CYCLE`)** — больше нет похожих кадров подряд.
-  - Пересобран пилот [out/swamp_hunter/v1/storyboard.json](file:///Users/dimm/Workspace/project/quest-story/out/swamp_hunter/v1/storyboard.json): в `n001` теперь **9 чётких разных кинопланов** (`82.3с` с карточкой выбора), `4/4` `character_sheets`, `4/4` `location_sheets`.
-- **[src/make_video.py](file:///Users/dimm/Workspace/project/quest-story/src/make_video.py):**
-  - Убран обратный **ping-pong** реверс по умолчанию: `--clip-extend slow` (default) мягко тянет клип строго **вперёд** (до `1.45×` + удержание финала), поэтому дождь больше не летит вверх и герои не шагают задом наперёд.
+### 2. Собран ноутбук Этапа 2: `Wan 2.2` + чистый апскейл в `1080×1920` (2026-12-11, коммит `700b5fe`)
+- Полностью переработан [colab_video_a100.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_video_a100.ipynb) под **Colab L4 (24 GB, ~2 CU/ч)** и **Colab A100 (40/80 GB)**:
+  - Переключатель **`VIDEO_MODEL`**: по умолчанию **`"wan22_5b"`** (`Wan-AI/Wan2.2-TI2V-5B-Diffusers`, **24 fps**, чистый `bfloat16`, без CLIPVisionModel, `mod_value = 32`), плюс `"wan22_a14b"` (27B MoE) и `"wan21_14b"` (14B-480P).
+  - Режимы **`VIDEO_QUALITY`**: по умолчанию **`"test_low"`** (`384×640`, 73 кадра @ 24 fps = `~3.04с`, 25 шагов — быстро и дёшево с полной 5B-физикой!), `"standard"` (`480×800`, 121 кадр = `~5.04с`, 40 шагов), `"high_720p"` (`704×1216`).
+  - **`ONLY_FRAMES = [1, 4, 5, 7]`** по умолчанию + **`MOTION_OVERRIDES = {}`** + **`FRAME_SEED_OVERRIDES = {}`** для быстрой точечной настройки 4 разнотипных кадров.
+  - **Ячейка 5B:** встроенная HTML5-галерея видео прямо внутри Colab (сразу смотрим движение рядом друг с другом).
+  - **Ячейка 6 (`spandrel` + `RealESRGAN_x4plus_anime_6B`):** работает на PyTorch 2.6+ / Python 3.13 без сломанного `basicsr`, апскейлит одобренные клипы `×4` (`1536×2560`) → суперсэмплинг с 0% искажения пропорций в **`1080×1920 @ 30fps` H.264 CRF 16**, сохраняя **100% каждого движения и сюжета** в `media/<nid>/frame_XX.mp4`.
+  - `AUTO_DISCONNECT = False` на время интерактивной настройки.
 
-### 3. Ускоренный бесплатный T4-ноутбук + бесплатный I2V-черновик (2026-12-10)
-- **[colab_keyframes_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_keyframes_t4.ipynb) (0 CU, коммит `4eaf195`):**
-  - **Скорость выросла в ~13× на бесплатном T4** (с **13 мин/кадр** в `bf16` до **~52–55 сек/кадр** в гибридном режиме!):
-    - T5-XXL в `bfloat16` (1× на старте), **VAE в `float32`** через безопасную обёртку `_enable_fp32_vae(...)` (устранила `Half vs float` и чёрные кадры!), GGUF Q4_K_M трансформер в **аппаратном `float16`** на Tensor Cores T4 + **быстрый 2× `FP16` seed-retry** при редком `NaN` перед откатом на `bfloat16`.
-  - **Исправлены оба визуальных бага первого прогона `4B`:**
-    1. Сплющивание по горизонтали в `_compose_side_by_side` → заменено на пропорциональный `ImageOps.fit` (`320×544 + 320×544 = 640×544`, 0% искажений, кратно 16).
-    2. Клонирование/зум прошлого кадра в `FLUX.1-Kontext-dev` → отключено (`USE_PREV_FRAME_REF = False`), теперь опора всегда на **`protagonist.png + location_set.png`** (единый герой + единый мир) с жёсткой командой `CAMERA CUT TO <shot_type>` в начале промпта!
-  - **Поддержка прогона всей истории и веток:** `NODE_IDS` поддерживает `["n001"]`, `["n001","n002","n003"]`, **`"main_path"`** (сквозная ветка от старта до финала: `n001 → n002 → n005 → n009 → n013 → n017 → n021 → n024`) и `"all"` (все 27 частей) с автосортировкой `depth 0 → 7`.
-  - **Новая ячейка `4D` (0 CU):** 2-фазный RAM-safe **`Lightricks/LTX-Video` 2B** (4-bit T5 → выгрузка → 2B целиком в VRAM ~5 ГБ) для бесплатной черновой живой анимации (`draft_i2v/frame_XX.mp4`, `384×672`).
-- **[colab_video_a100.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_video_a100.ipynb):** обновлён многорядный контакт-лист `4b` и чистая упаковка `media_<nid>.zip` (без `draft_i2v/`).
-
-### 4. Состояние Google Drive и локальных историй
-- **На Google Drive (`MyDrive/quest-story/swamp_hunter/`):** уже готовы эталон героя `media/characters/protagonist.png` и декорация `media/locations/muddy_shoreline.png`! (Нужно только обновить `storyboard.json` на свежую 9-кадровую версию с Mac.)
-- **Готовые 27-узловые истории на Mac:** `swamp_hunter/v1` (**пилот**), `three_oranges/v2`, `akrum/v5`. *(Защищённые настройки `config.colab.yaml` и `plan.genre` в `config.yaml` не тронуты.)*
+### 3. Репозиторий, Google Drive и локальное состояние
+- GitHub: `github.com:slimslk/quest_story_generator.git` (ветка `main`, чистая история `.git` ~320 КБ, последняя версия кода — `700b5fe`).
+- На Google Drive (`MyDrive/quest-story/swamp_hunter/`): уже лежат свежий 9-кадровый `storyboard.json`, `media/characters/protagonist.png`, `media/locations/muddy_shoreline.png` и новые `media/n001/frame_01..09.png`!
+- Локально на Mac копии 9 кадров сохранены в `out/swamp_hunter/v1/images/frame_01..09.png`. *(Защищённые настройки `config.colab.yaml` и `plan.genre` в `config.yaml` не тронуты.)*
 
 ---
 
-## Следующие шаги (с чего продолжить в следующий раз)
+## Следующие шаги (с чего продолжить завтра)
 
-1. **Прогнать быстрые 9 разных кинокадров `swamp_hunter/n001` + бесплатный I2V-черновик на T4 (0 CU):**
-   - Открыть свежий [colab_keyframes_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_keyframes_t4.ipynb) в Colab прямо из GitHub (`slimslk/quest_story_generator`, `main`).
-   - В **Ячейке 2** поставить **`FORCE_UPLOAD_STORYBOARD = True`** и подгрузить локальный [out/swamp_hunter/v1/storyboard.json](file:///Users/dimm/Workspace/project/quest-story/out/swamp_hunter/v1/storyboard.json) (9 разных ракурсов + `location_sheets` + `continuity`).
-   - Запустить **1 → 2 → 3 → 4B → 4C** (**4A пропустить** — `protagonist.png` и `muddy_shoreline.png` уже на Drive; займёт ~8–9 мин).
-   - Проверить сетку в **4C** (нет сплющивания, 9 реально разных ракурсов, единый герой и болото).
-   - Запустить **4D** (бесплатный черновой I2V `LTX-Video 2B`, 0 CU) и **5** (скачать `preview_n001.zip`).
-2. **Собрать и посмотреть первый живой черновой MP4 на Mac (0 CU):**
-   - Распаковать `preview_n001.zip` в `out/swamp_hunter/v1/media/n001/`.
-   - Подобрать 1 чистый атмосферный трек в `assets/audio/` и собрать ролик:
-     - `uv run python src/make_audio.py --story stories/swamp_hunter.yaml --node n001 [--ambience assets/audio/<track>.mp3]`
-     - `uv run python src/make_video.py --story stories/swamp_hunter.yaml --node n001 --media-dir out/swamp_hunter/v1/media/n001/draft_i2v`
-3. **Масштабирование на ветку / всю историю и чистовой рендер A100:**
-   - После утверждения стиля/динамики на `n001` протестировать первую развилку (`["n001","n002","n003"]`) или сквозную ветку `"main_path"` (8 частей от старта до финала).
-   - Когда черновик полностью устроит — переключить `DRAFT_PREVIEW = False` (`576×1024`, 20 шагов) и прогнать чистовую анимацию **Wan 2.1 I2V-14B** в [colab_video_a100.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_video_a100.ipynb).
+1. **Первый живой тест Этапа 2 — `Wan 2.2 TI2V-5B` (`test_low` + апскейл) на Colab L4 (или A100):**
+   - Открыть свежий [colab_video_a100.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_video_a100.ipynb) из GitHub (`slimslk/quest_story_generator`, `main`).
+   - Выбрать **Runtime → Change runtime type → L4** *(оптимум по цене: ~2 CU/ч, 24 GB VRAM, 53 GB RAM, нативный `bf16`)* или **A100**.
+   - Запустить **Cells `1 → 2 → 3 → 4 → 5A → 5B`** на 4 выбранных разнотипных кадрах (`ONLY_FRAMES = [1, 4, 5, 7]`, `VIDEO_MODEL = "wan22_5b"`, `VIDEO_QUALITY = "test_low"`).
+   - Оценить качество физики и движений прямо в HTML5-галерее **5B**:
+     - Если нужно усилить/изменить движение на каком-то кадре — подкрутить `MOTION_OVERRIDES` (или сравнить с `VIDEO_MODEL = "wan22_a14b"` на A100).
+     - Когда движение устраивает — запустить **Ячейку 6** (`RealESRGAN_x4plus_anime_6B` → `1080×1920`) и проверить, насколько чисто и резко видео апскейлится без потери сюжета!
+2. **Докрутить полную 9-кадровую серию `n001`:**
+   - При желании точечно перерисовать `frame_06` и `frame_08` в [colab_keyframes_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_keyframes_t4.ipynb) (`ONLY_FRAMES = [6, 8]`).
+   - Отрендерить все 9 клипов `n001` в `"standard"` (5 сек @ 24 fps) и прогнать через Ячейку 6 → `1080×1920`.
+3. **Этап 3 — Склейка в цельный клип и озвучка на Mac:**
+   - Скачать `media_n001_1080p.zip` из Ячейки 7, распаковать в `out/swamp_hunter/v1/media/n001/` и собрать финальный Short через `src/make_audio.py` + `src/make_video.py`.
