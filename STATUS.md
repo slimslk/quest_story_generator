@@ -41,29 +41,32 @@
   - **Ячейка 6 (`spandrel` + `RealESRGAN_x4plus_anime_6B`):** работает на PyTorch 2.6+ / Python 3.13 без сломанного `basicsr`, апскейлит одобренные клипы `×4` (`1536×2560`) → суперсэмплинг с 0% искажения пропорций в **`1080×1920 @ 30fps` H.264 CRF 16**, сохраняя **100% каждого движения и сюжета** в `media/<nid>/frame_XX.mp4`.
   - `AUTO_DISCONNECT = False` на время интерактивной настройки.
 
-### 3. Чистка проекта, переименование ноутбука и полная документация (2026-12-12)
-- Удалены устаревшие неиспользуемые файлы (`main.py`, `src/build_graph.py`, `src/gen_node.py` и 5 legacy-шаблонов из `prompts/`); общие утилиты промптов вынесены в [src/prompt_utils.py](file:///Users/dimm/Workspace/project/quest-story/src/prompt_utils.py).
-- Переименован `colab_runner.ipynb` → [colab_story_gen_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_story_gen_t4.ipynb) (убран хардкод киберпанк-стиля, добавлена опциональная автонарезка `storyboard.py --resplit-shots`).
-- Улучшена жанронезависимость и пересборка стилей:
+### 3. Чистка проекта, удаление хардкода, переименование ноутбука и полная документация (2026-12-12, коммит `78a304f`)
+- **Чистка репозитория:** удалены устаревшие неиспользуемые файлы (`main.py`, `src/build_graph.py`, `src/gen_node.py`, пустая `data/` и 5 legacy-шаблонов из `prompts/`); общие утилиты промптов вынесены в [src/prompt_utils.py](file:///Users/dimm/Workspace/project/quest-story/src/prompt_utils.py).
+- **Переименование ноутбука генерации историй:** `colab_runner.ipynb` → [colab_story_gen_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_story_gen_t4.ipynb) (убран хардкод киберпанк-стиля — по умолчанию подтягивается `style_file` из `stories/*.yaml`; добавлена опциональная автонарезка `storyboard.py --resplit-shots`).
+- **Полный аудит и удаление хардкода (100% конфигурация через YAML/файлы):**
   - создан модульный стиль [styles/conan_desert_pixel.yaml](file:///Users/dimm/Workspace/project/quest-story/styles/conan_desert_pixel.yaml) (подключён в [stories/akrum.yaml](file:///Users/dimm/Workspace/project/quest-story/stories/akrum.yaml));
-  - [src/storyboard.py](file:///Users/dimm/Workspace/project/quest-story/src/storyboard.py) теперь автоматически пересобирает раскадровку при заданном `style_file` (из CLI или `stories/*.yaml`), использует жанрово-адаптивный `_ambient_motion_cue()` и fallback внешности героя/NPC для старых Библий;
-  - [src/llm.py](file:///Users/dimm/Workspace/project/quest-story/src/llm.py) приоритизирует `OLLAMA_HOST`, из [config.t4.yaml](file:///Users/dimm/Workspace/project/quest-story/config.t4.yaml) убран протухший туннель, обновлены метаданные [pyproject.toml](file:///Users/dimm/Workspace/project/quest-story/pyproject.toml).
-- Написана полная документация для новых пользователей: [README.md](file:///Users/dimm/Workspace/project/quest-story/README.md), [docs/SCRIPTS.md](file:///Users/dimm/Workspace/project/quest-story/docs/SCRIPTS.md), [docs/CUSTOMIZATION.md](file:///Users/dimm/Workspace/project/quest-story/docs/CUSTOMIZATION.md), [docs/COLAB_GUIDE.md](file:///Users/dimm/Workspace/project/quest-story/docs/COLAB_GUIDE.md).
-- *(Защищённые настройки `config.colab.yaml` и `plan.genre` в `config.yaml` не тронуты; ручных правок `out/` не делается — все выходные файлы пересобираются скриптами.)*
+  - [src/storyboard.py](file:///Users/dimm/Workspace/project/quest-story/src/storyboard.py) теперь **автоматически** пересобирает раскадровку под заданный `style_file` (из CLI или `stories/*.yaml`), использует жанрово-адаптивный `_ambient_motion_cue()`, нейтральные ракурсы и fallback внешности героя/NPC для старых Библий;
+  - [colab_keyframes_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_keyframes_t4.ipynb) (Cell 4B): вычищены зашитые `2D pixel-art style`, `cartoon` и `head/scale/eye/cloak` — весь стиль и внешность на 100% берутся из `storyboard.json`;
+  - [src/make_video.py](file:///Users/dimm/Workspace/project/quest-story/src/make_video.py): превью-заглушки (`--preview-placeholders`) берут цвета из `card_theme` стиля;
+  - [src/make_audio.py](file:///Users/dimm/Workspace/project/quest-story/src/make_audio.py): исправлен краш `--help` из-за неэкранированного `%` в `DEFAULT_RATE`;
+  - [src/llm.py](file:///Users/dimm/Workspace/project/quest-story/src/llm.py) приоритизирует `OLLAMA_HOST`, из [config.t4.yaml](file:///Users/dimm/Workspace/project/quest-story/config.t4.yaml) убран протухший туннель, обновлены метаданные и зависимости (`pydantic>=2.0`) в [pyproject.toml](file:///Users/dimm/Workspace/project/quest-story/pyproject.toml).
+- **Полная документация для новых пользователей:** [README.md](file:///Users/dimm/Workspace/project/quest-story/README.md), [docs/SCRIPTS.md](file:///Users/dimm/Workspace/project/quest-story/docs/SCRIPTS.md), [docs/CUSTOMIZATION.md](file:///Users/dimm/Workspace/project/quest-story/docs/CUSTOMIZATION.md), [docs/COLAB_GUIDE.md](file:///Users/dimm/Workspace/project/quest-story/docs/COLAB_GUIDE.md).
+- **GitHub:** всё запушено в `origin/main` (`78a304f`). *(Защищённые настройки `config.colab.yaml` и `plan.genre` в `config.yaml` не тронуты; ручных правок `out/` не делается — все выходные файлы пересобираются скриптами пользователем.)*
 
 ---
 
-## Следующие шаги (с чего продолжить завтра)
+## Следующие шаги (с чего продолжить)
 
 1. **Первый живой тест Этапа 2 — `Wan 2.2 TI2V-5B` (`test_low` + апскейл) на Colab L4 (или A100):**
    - Открыть свежий [colab_video_a100.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_video_a100.ipynb) из GitHub (`slimslk/quest_story_generator`, `main`).
    - Выбрать **Runtime → Change runtime type → L4** *(оптимум по цене: ~2 CU/ч, 24 GB VRAM, 53 GB RAM, нативный `bf16`)* или **A100**.
-   - Запустить **Cells `1 → 2 → 3 → 4 → 5A → 5B`** на 4 выбранных разнотипных кадрах (`ONLY_FRAMES = [1, 4, 5, 7]`, `VIDEO_MODEL = "wan22_5b"`, `VIDEO_QUALITY = "test_low"`).
+   - Запустить **Cells `1 → 2 → 3 → 4 → 5A → 5B`** на 4 разнотипных кадрах `swamp_hunter/n001` (`ONLY_FRAMES = [1, 4, 5, 7]`, `VIDEO_MODEL = "wan22_5b"`, `VIDEO_QUALITY = "test_low"`).
    - Оценить качество физики и движений прямо в HTML5-галерее **5B**:
-     - Если нужно усилить/изменить движение на каком-то кадре — подкрутить `MOTION_OVERRIDES` (или сравнить с `VIDEO_MODEL = "wan22_a14b"` на A100).
-     - Когда движение устраивает — запустить **Ячейку 6** (`RealESRGAN_x4plus_anime_6B` → `1080×1920`) и проверить, насколько чисто и резко видео апскейлится без потери сюжета!
-2. **Докрутить полную 9-кадровую серию `n001`:**
+     - При необходимости скорректировать движение через `MOTION_OVERRIDES` (или сравнить с `VIDEO_MODEL = "wan22_a14b"` на A100).
+     - Когда движение устраивает — запустить **Ячейку 6** (`RealESRGAN_x4plus_anime_6B` → `1080×1920`) и проверить чистоту апскейла без потери сюжета.
+2. **Тест нового пустынного стиля `conan_desert_pixel` на другом сюжете (`akrum`, по желанию):**
+   - Самостоятельно пересобрать сториборд командой `uv run python src/storyboard.py --story stories/akrum.yaml --version v4 --resplit-shots --target-shot-sec 5.0` (или сгенерировать свежую версию `v6` через `colab_story_gen_t4.ipynb`), загрузить `storyboard.json` на Drive в `MyDrive/quest-story/akrum/storyboard.json` и прогнать `colab_keyframes_t4.ipynb` (Cells `4A → 4B`) на бесплатном T4.
+3. **Докрутить полную 9-кадровую серию `swamp_hunter/n001` и Этап 3 (склейка + озвучка на Mac):**
    - При желании точечно перерисовать `frame_06` и `frame_08` в [colab_keyframes_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_keyframes_t4.ipynb) (`ONLY_FRAMES = [6, 8]`).
-   - Отрендерить все 9 клипов `n001` в `"standard"` (5 сек @ 24 fps) и прогнать через Ячейку 6 → `1080×1920`.
-3. **Этап 3 — Склейка в цельный клип и озвучка на Mac:**
-   - Скачать `media_n001_1080p.zip` из Ячейки 7, распаковать в `out/swamp_hunter/v1/media/n001/` и собрать финальный Short через `src/make_audio.py` + `src/make_video.py`.
+   - Отрендерить все 9 клипов `n001` в `"standard"` (5 сек @ 24 fps) + Ячейка 6 (`1080×1920`) → скачать `media_n001_1080p.zip`, распаковать в `out/swamp_hunter/v1/media/n001/` и собрать финальный Short локально через `src/make_audio.py` + `src/make_video.py`.

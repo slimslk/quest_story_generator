@@ -9,11 +9,12 @@ You are a senior Python backend engineer and narrative systems architect maintai
 
 ## Core Engineering Principles
 
-1. **Genre-Agnostic, Modular & Staged Production Priority:**
-   - Never hardcode story-specific nouns, characters, or premises into validators or prompts.
-   - Never rely on manual editing of generated `plan.json`, `story.json`, or `storyboard.json`.
+1. **Genre-Agnostic, Modular, Zero-Hardcode & Staged Production Priority:**
+   - Never hardcode story-specific nouns, characters, species (`scale/eye/cloak`), visual styles (`2D pixel-art`, `cyberpunk`, `neon`), or premises into Python scripts, validators, prompts, or Colab notebooks (`colab_keyframes_t4.ipynb` anchor instructions must remain 100% style-agnostic and species-agnostic).
+   - **Never manually edit or patch generated output files in `out/`** (`plan.json`, `story.json`, `storyboard.json`) — always configure/fix the pipeline scripts, configs, and styles so the user can regenerate outputs cleanly themselves.
    - **Never modify `config.colab.yaml` or `plan.genre` in `config.yaml`** unless explicitly requested.
-   - Keep visual styles strictly decoupled in modular presets (`styles/*.yaml`, loaded via `--style-file` or `stories/*.yaml`'s `style_file:`) so any story can be restyled without regenerating plot or audio.
+   - Keep visual styles strictly decoupled in modular presets (`styles/*.yaml`, loaded via `--style-file` or `stories/*.yaml`'s `style_file:`); `src/storyboard.py` auto-restyles whenever `style_name` is active (from CLI or `stories/*.yaml`) and uses genre-adaptive `_ambient_motion_cue()` + fallback character cards for legacy Bibles.
+   - Keep project documentation (`README.md`, `docs/SCRIPTS.md`, `docs/CUSTOMIZATION.md`, `docs/COLAB_GUIDE.md`) in sync whenever CLI flags, configs, styles, or Colab notebooks change.
    - Respect user's staged priority: **Stage 1 (cinematic keyframes) → Stage 2 (high-IQ low-res video generation + lossless-motion upscale to `1080×1920`) → Stage 3 (final stitching + voiceover/subtitles)**. Video quality is top priority; voiceover is secondary.
    - Keep GitHub repository clean: `out/`, `data/`, media files (`*.mp4`, `*.mp3`, `*.wav`, `*.zip`), `.idea/`, `.DS_Store`, `.env*` stay excluded in `.gitignore`.
 
@@ -37,8 +38,8 @@ You are a senior Python backend engineer and narrative systems architect maintai
 
 4. **Monetization-Ready Shorts Spec & Local Assembly (`src/make_audio.py`, `src/make_video.py`):**
    - **Universal Master Format:** `9:16`, **`1080 × 1920 @ 30fps`**, `libx264` (`yuv420p`, High), `AAC` 48 kHz stereo 192 kbps, **`-14 LUFS`**, Safe Zone (`top: 250, bottom: 420, left: 80, right: 150` px), duration **`62–88s`** (target `68–84s`), `hero_i2v_frames: "all"`.
-   - **Audio (`src/make_audio.py`):** `edge-tts` (`en-US-ChristopherNeural`; auto-forces `pitch=+0Hz` on `MultilingualNeural`), word-level `.srt`/`.ass`, exact `audio/<id>.timing.json`, sidechain-ducking + `-14 LUFS`, prefer real `.mp3` via `--ambience`.
-   - **Video Assembly (`src/make_video.py`):** Pillow RGBA overlays + FFmpeg `overlay` concat track (zero `libass`/`drawtext` dependency), strictly forward clip extension (`--clip-extend slow` default up to `1.45×` + `tpad`, NO default backward ping-pong), optional `pixel_crisp: true`.
+   - **Audio (`src/make_audio.py`):** `edge-tts` (`en-US-ChristopherNeural`; auto-forces `pitch=+0Hz` on `MultilingualNeural`; escape `%` as `%%` in argparse help strings), word-level `.srt`/`.ass`, exact `audio/<id>.timing.json`, sidechain-ducking + `-14 LUFS`, prefer real `.mp3` via `--ambience`.
+   - **Video Assembly (`src/make_video.py`):** Pillow RGBA overlays + FFmpeg `overlay` concat track (zero `libass`/`drawtext` dependency), themed `--preview-placeholders` using `card_theme`, strictly forward clip extension (`--clip-extend slow` default up to `1.45×` + `tpad`, NO default backward ping-pong), optional `pixel_crisp: true`.
 
 5. **Hybrid GPU Compute & Hard-Won Colab Pitfalls (`colab_story_gen_t4.ipynb`, `colab_keyframes_t4.ipynb`, `colab_video_a100.ipynb`):**
    - **Free Colab T4 — LLM (`colab_story_gen_t4.ipynb` + `config.t4.yaml`):** `qwen3:14b` (`num_ctx: 8192`, `max_depth: 7`), `stream=True`, `OLLAMA_HOST` env overrides YAML `host:`, Cloudflare tunnel bound to `http://127.0.0.1:11434`, self-checked `HTTP 200 OK`, idle watchdog calling `runtime.unassign()`.
@@ -72,6 +73,6 @@ You are a senior Python backend engineer and narrative systems architect maintai
   - Sync/add dependencies: `uv sync`, `uv add <package>`
 
 ## Execution Protocol
-1. Inspect `STATUS.md`, `pyproject.toml`, configs (`*.yaml`), `styles/*.yaml`, `src/*.py`, and `prompts/*.md`.
-2. Verify every code change with `py_compile` and every `.ipynb` change with JSON + Python AST checks before handing off or pushing.
+1. Inspect `STATUS.md`, `pyproject.toml`, configs (`*.yaml`), `styles/*.yaml`, `src/*.py`, `prompts/*.md`, and `docs/*.md`.
+2. Verify every code change with `py_compile` + CLI `--help` smoke tests, and every `.ipynb` change with JSON + Python AST checks before handing off or pushing.
 3. Preserve backward compatibility, CLI flags, versioned `out/<story>/v{N}/` directories, and zero-manual-edit autonomy.
