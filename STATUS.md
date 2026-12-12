@@ -1,6 +1,6 @@
 # Статус проекта `quest-story`
 
-*Обновлено: 2026-12-11*
+*Обновлено: 2026-12-12*
 
 **Цель:** полностью автономная, 100% жанронезависимая генерация **целостных интерактивных мини-сериалов** (вся 27-узловая история = один большой мультфильм, разбитый на связанные Shorts-части с развилками от старта до финалов) в формате **монетизируемых вертикальных Shorts** (`1080×1920 @ 30fps`, единый мастер-файл под **YouTube Shorts, TikTok и Instagram Reels**, коридор **62–88 сек**).
 
@@ -41,10 +41,15 @@
   - **Ячейка 6 (`spandrel` + `RealESRGAN_x4plus_anime_6B`):** работает на PyTorch 2.6+ / Python 3.13 без сломанного `basicsr`, апскейлит одобренные клипы `×4` (`1536×2560`) → суперсэмплинг с 0% искажения пропорций в **`1080×1920 @ 30fps` H.264 CRF 16**, сохраняя **100% каждого движения и сюжета** в `media/<nid>/frame_XX.mp4`.
   - `AUTO_DISCONNECT = False` на время интерактивной настройки.
 
-### 3. Репозиторий, Google Drive и локальное состояние
-- GitHub: `github.com:slimslk/quest_story_generator.git` (ветка `main`, чистая история `.git` ~320 КБ, последняя версия кода — `700b5fe`).
-- На Google Drive (`MyDrive/quest-story/swamp_hunter/`): уже лежат свежий 9-кадровый `storyboard.json`, `media/characters/protagonist.png`, `media/locations/muddy_shoreline.png` и новые `media/n001/frame_01..09.png`!
-- Локально на Mac копии 9 кадров сохранены в `out/swamp_hunter/v1/images/frame_01..09.png`. *(Защищённые настройки `config.colab.yaml` и `plan.genre` в `config.yaml` не тронуты.)*
+### 3. Чистка проекта, переименование ноутбука и полная документация (2026-12-12)
+- Удалены устаревшие неиспользуемые файлы (`main.py`, `src/build_graph.py`, `src/gen_node.py` и 5 legacy-шаблонов из `prompts/`); общие утилиты промптов вынесены в [src/prompt_utils.py](file:///Users/dimm/Workspace/project/quest-story/src/prompt_utils.py).
+- Переименован `colab_runner.ipynb` → [colab_story_gen_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_story_gen_t4.ipynb) (убран хардкод киберпанк-стиля, добавлена опциональная автонарезка `storyboard.py --resplit-shots`).
+- Улучшена жанронезависимость и пересборка стилей:
+  - создан модульный стиль [styles/conan_desert_pixel.yaml](file:///Users/dimm/Workspace/project/quest-story/styles/conan_desert_pixel.yaml) (подключён в [stories/akrum.yaml](file:///Users/dimm/Workspace/project/quest-story/stories/akrum.yaml));
+  - [src/storyboard.py](file:///Users/dimm/Workspace/project/quest-story/src/storyboard.py) теперь автоматически пересобирает раскадровку при заданном `style_file` (из CLI или `stories/*.yaml`), использует жанрово-адаптивный `_ambient_motion_cue()` и fallback внешности героя/NPC для старых Библий;
+  - [src/llm.py](file:///Users/dimm/Workspace/project/quest-story/src/llm.py) приоритизирует `OLLAMA_HOST`, из [config.t4.yaml](file:///Users/dimm/Workspace/project/quest-story/config.t4.yaml) убран протухший туннель, обновлены метаданные [pyproject.toml](file:///Users/dimm/Workspace/project/quest-story/pyproject.toml).
+- Написана полная документация для новых пользователей: [README.md](file:///Users/dimm/Workspace/project/quest-story/README.md), [docs/SCRIPTS.md](file:///Users/dimm/Workspace/project/quest-story/docs/SCRIPTS.md), [docs/CUSTOMIZATION.md](file:///Users/dimm/Workspace/project/quest-story/docs/CUSTOMIZATION.md), [docs/COLAB_GUIDE.md](file:///Users/dimm/Workspace/project/quest-story/docs/COLAB_GUIDE.md).
+- *(Защищённые настройки `config.colab.yaml` и `plan.genre` в `config.yaml` не тронуты; ручных правок `out/` не делается — все выходные файлы пересобираются скриптами.)*
 
 ---
 

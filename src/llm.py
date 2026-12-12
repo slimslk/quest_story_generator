@@ -12,7 +12,7 @@ def load_config(path=None):
 
 
 def _client(cfg):
-    host = cfg.get("host")
+    host = os.environ.get("OLLAMA_HOST") or cfg.get("host") or None
     if host not in _CLIENTS:
         _CLIENTS[host] = ollama.Client(host=host)
     return _CLIENTS[host]

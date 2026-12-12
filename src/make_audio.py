@@ -497,7 +497,7 @@ def main():
     ap.add_argument("--node", nargs="+", help="Render specific Short id(s), e.g. n001")
     ap.add_argument("--limit", type=int, default=0, help="Render at most N Shorts")
     ap.add_argument("--voice", default=DEFAULT_NARRATOR_VOICE, help=f"Edge-TTS narrator voice (default: {DEFAULT_NARRATOR_VOICE})")
-    ap.add_argument("--rate", default=DEFAULT_RATE, help=f"Narrator speech rate (default: {DEFAULT_RATE})")
+    ap.add_argument("--rate", default=DEFAULT_RATE, help=f"Narrator speech rate (default: {DEFAULT_RATE.replace('%', '%%')})")
     ap.add_argument("--pitch", default=DEFAULT_PITCH, help=f"Narrator pitch shift (default: {DEFAULT_PITCH})")
     ap.add_argument("--ambience", default="procedural", help="Ambience track: 'procedural', path to audio file, or 'none'")
     ap.add_argument("--no-card-vo", action="store_true", help="Do not speak the final choice/ending card text")

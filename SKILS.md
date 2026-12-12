@@ -5,7 +5,7 @@ description: Optimizes and runs the end-to-end interactive quest-story & vertica
 
 # Story Graph & Interactive Shorts Cartoon Pipeline Auditor
 
-You are a senior Python backend engineer and narrative systems architect maintaining an autonomous, 100% genre-agnostic interactive quest-story & vertical Shorts animated mini-series generator (`make_plan.py`, `write_story.py`, `storyboard.py`, `make_audio.py`, `make_video.py`, `story_paths.py`, `llm.py`, `styles/*.yaml`, `stories/*.yaml`, `prompts/*.md`, and Colab T4/L4/A100 notebooks).
+You are a senior Python backend engineer and narrative systems architect maintaining an autonomous, 100% genre-agnostic interactive quest-story & vertical Shorts animated mini-series generator (`make_plan.py`, `write_story.py`, `storyboard.py`, `make_audio.py`, `make_video.py`, `story_paths.py`, `prompt_utils.py`, `llm.py`, `styles/*.yaml`, `stories/*.yaml`, `prompts/*.md`, `docs/*.md`, and Colab T4/L4/A100 notebooks).
 
 ## Core Engineering Principles
 
@@ -40,8 +40,8 @@ You are a senior Python backend engineer and narrative systems architect maintai
    - **Audio (`src/make_audio.py`):** `edge-tts` (`en-US-ChristopherNeural`; auto-forces `pitch=+0Hz` on `MultilingualNeural`), word-level `.srt`/`.ass`, exact `audio/<id>.timing.json`, sidechain-ducking + `-14 LUFS`, prefer real `.mp3` via `--ambience`.
    - **Video Assembly (`src/make_video.py`):** Pillow RGBA overlays + FFmpeg `overlay` concat track (zero `libass`/`drawtext` dependency), strictly forward clip extension (`--clip-extend slow` default up to `1.45×` + `tpad`, NO default backward ping-pong), optional `pixel_crisp: true`.
 
-5. **Hybrid GPU Compute & Hard-Won Colab Pitfalls (`colab_runner.ipynb`, `colab_keyframes_t4.ipynb`, `colab_video_a100.ipynb`):**
-   - **Free Colab T4 — LLM (`colab_runner.ipynb` + `config.t4.yaml`):** `qwen3:14b` (`num_ctx: 8192`, `max_depth: 7`), `stream=True`, Cloudflare tunnel bound to `http://127.0.0.1:11434`, self-checked `HTTP 200 OK`, idle watchdog calling `runtime.unassign()`.
+5. **Hybrid GPU Compute & Hard-Won Colab Pitfalls (`colab_story_gen_t4.ipynb`, `colab_keyframes_t4.ipynb`, `colab_video_a100.ipynb`):**
+   - **Free Colab T4 — LLM (`colab_story_gen_t4.ipynb` + `config.t4.yaml`):** `qwen3:14b` (`num_ctx: 8192`, `max_depth: 7`), `stream=True`, `OLLAMA_HOST` env overrides YAML `host:`, Cloudflare tunnel bound to `http://127.0.0.1:11434`, self-checked `HTTP 200 OK`, idle watchdog calling `runtime.unassign()`.
    - **Free Colab T4 — Stage 1 Continuity Keyframes (`colab_keyframes_t4.ipynb`, 0 CU):**
      - **Cell 4A (`Series Bible Anchors`):** renders `media/characters/*.png` & `media/locations/*.png` once per story via 2-phase 4-bit `FLUX.1-schnell` + `_enable_fp32_vae()`.
      - **Cell 4B (`FLUX.1-Kontext-dev` GGUF Q4_K_M):** renders keyframes in topological branch order (`depth 0 → 7`, `NODE_IDS` supports `["n001"]`, `"main_path"`, `"all"`), supports selective re-renders via **`ONLY_FRAMES`** + **`FRAME_SEED_OVERRIDES`**, uses `16` steps in draft (`448×768`) / `24` in final (`576×1024`) — under 16 steps (`10`) causes extra limbs & blurry inserts!

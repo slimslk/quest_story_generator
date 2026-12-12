@@ -1,0 +1,36 @@
+# styles/conan_desert_pixel.yaml
+# Модульный визуальный стиль — подключается к ЛЮБОЙ истории через:
+#   uv run python src/storyboard.py --story stories/akrum.yaml --style-file styles/conan_desert_pixel.yaml
+#   uv run python src/write_story.py --story stories/akrum.yaml --style-file styles/conan_desert_pixel.yaml
+
+name: "conan_desert_pixel"
+description: "Classic 2D Conan the Barbarian / sword-and-sorcery desert pixel-art animated short (blazing sun, heat haze, sand dunes, weathered ruins)"
+
+images:
+  style: >-
+    classic 2D sword-and-sorcery desert pixel art, Conan the Barbarian retro indie game animation frame,
+    blazing midday desert sun, scorching heat haze, golden ochre and terracotta sand dunes,
+    sun-bleached cracked stone ruins, warm amber and bronze rim lighting, deep harsh sunlit cast shadows,
+    windblown sand dust, weathered leather fur and rusted iron textures, crisp pixel clusters and dithering,
+    bold heroic retro silhouettes, flat 2D sprite aesthetic, no 3D render, no smooth airbrush
+  negative_prompt: >-
+    photorealistic, 3D CGI render, smooth airbrushed gradients, blurry, out of focus,
+    watermark, readable text, subtitles, HUD overlay, deformed hands, extra limbs,
+    cyberpunk, neon lights, sci-fi, modern technology, rain, wet asphalt, dark night
+  character_card: ""        # пусто = автоматически берётся protagonist_appearance из Библии (или fallback из protagonist)
+  motion_style: >-
+    2D sword-and-sorcery desert pixel-art animation, crisp frame-by-frame indie game motion,
+    windblown desert sand and shimmering heat haze, fluttering tattered cloth in hot dry wind,
+    subtle multi-layer 2D parallax camera movement
+  pixel_crisp: true         # использовать чёткий апскейл без замыливания пикселей при сборке MP4
+  lora_repo: ""             # опционально: HuggingFace FLUX Pixel-Art LoRA
+  lora_weight: 0.85
+
+video:
+  hero_i2v_frames: "all"    # 100% анимированный мультик (каждый сюжетный кадр оживляется через I2V)
+  card_theme:
+    box_bg: "0x1A1108@0.86"
+    box_border: "0xF5A623@0.92"
+    title_color: "#FFB830"
+    text_color: "#FFF6E5"
+    accent_color: "#E0522A"

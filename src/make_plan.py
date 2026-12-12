@@ -10,7 +10,7 @@ from collections import Counter
 
 from pydantic import BaseModel, Field
 
-from gen_node import load_prompt, render
+from prompt_utils import load_prompt, render
 from llm import load_config, chat_json, chat_text
 from story_paths import apply_style_file, resolve_plan_output
 

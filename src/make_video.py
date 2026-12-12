@@ -56,23 +56,26 @@ def _parse_hex_rgba(hex_str, alpha=255):
     return (255, 255, 255, alpha)
 
 
-def _render_placeholder_frame(frame, node_doc, res, path, style_name="dark_cyberpunk_pixel"):
-    """Generate a dark-cyberpunk pixel-grid preview frame locally (0 CU layout check)."""
+def _render_placeholder_frame(frame, node_doc, res, path, style_name="default", theme=None):
+    """Generate a styled grid preview frame locally (0 CU layout check)."""
     w, h = int(res[0]), int(res[1])
-    img = Image.new("RGB", (w, h), (10, 14, 24))
+    theme = theme or {}
+    img = Image.new("RGB", (w, h), (14, 16, 22))
     draw = ImageDraw.Draw(img)
 
-    # Subtle pixel-art dark grid & neon accent bars
+    # Subtle layout grid & theme accent bars
     grid = 32
     for x in range(0, w, grid):
-        draw.line([(x, 0), (x, h)], fill=(18, 28, 46), width=1)
+        draw.line([(x, 0), (x, h)], fill=(24, 30, 42), width=1)
     for y in range(0, h, grid):
-        draw.line([(0, y), (w, y)], fill=(18, 28, 46), width=1)
+        draw.line([(0, y), (w, y)], fill=(24, 30, 42), width=1)
 
-    # Neon horizon glow strips
-    accent = (0, 229, 255) if frame["index"] % 2 == 1 else (255, 46, 99)
+    c1 = _parse_hex_rgba(theme.get("title_color", "#00E5FF"), 255)[:3]
+    c2 = _parse_hex_rgba(theme.get("accent_color", "#FF2E63"), 255)[:3]
+    text_rgb = _parse_hex_rgba(theme.get("text_color", "#F2F7FF"), 255)[:3]
+    accent = c1 if frame["index"] % 2 == 1 else c2
     draw.rectangle([60, 260, w - 140, 268], fill=accent)
-    draw.rectangle([60, 1180, w - 140, 1186], fill=(30, 80, 110))
+    draw.rectangle([60, 1180, w - 140, 1186], fill=c1)
 
     f_tag = _load_font(44, bold=True)
     f_loc = _load_font(54, bold=True)
@@ -86,13 +89,13 @@ def _render_placeholder_frame(frame, node_doc, res, path, style_name="dark_cyber
     loc = node_doc.get("location") or ""
 
     draw.text((90, 310), f"FRAME {frame['index']}  |  {role}  |  {mode}", font=f_tag, fill=accent)
-    draw.text((90, 385), loc.upper()[:34], font=f_loc, fill=(235, 244, 255))
-    draw.text((90, 460), f"STYLE: {style_name}", font=f_small, fill=(140, 175, 200))
+    draw.text((90, 385), loc.upper()[:34], font=f_loc, fill=text_rgb)
+    draw.text((90, 460), f"STYLE: {style_name}", font=f_small, fill=(165, 180, 195))
 
     shot_txt = f"SHOT: {vis.get('shot_type', '')} ({vis.get('camera_move', '')})"
     y = 540
     for line in textwrap.wrap(shot_txt, width=38):
-        draw.text((90, y), line, font=f_body, fill=(170, 235, 255))
+        draw.text((90, y), line, font=f_body, fill=c1)
         y += 44
 
     y += 25
@@ -143,7 +146,7 @@ def _render_choice_or_ending_overlay(frame, node_doc, res, safe_zone, theme, pat
             border = title_col if idx == 1 else accent_col
             wrapped = textwrap.wrap(ch_txt, width=26)[:4]
             card_h = 84 + len(wrapped) * 52 + 28
-            # Cyberpunk double-bordered pixel box
+            # Double-bordered themed card box
             draw.rectangle([x0, y, x1, y + card_h], fill=(10, 16, 28, 228), outline=border, width=5)
             draw.rectangle([x0 + 8, y + 8, x1 - 8, y + card_h - 8], outline=(border[0], border[1], border[2], 90), width=2)
             draw.text((x0 + 28, y + 22), f"OPTION {idx}", font=f_badge, fill=border)
@@ -524,7 +527,7 @@ def assemble_short_video(out_dir, nid, sb_doc, vcfg, *,
                 _animate_still_image(src_png, clip_out, dur, res, fps, camera_move=cam, pixel_crisp=pixel_crisp)
             elif preview_placeholders:
                 ph_png = os.path.join(tmpd, f"ph_{idx:02d}.png")
-                _render_placeholder_frame(fr, sdoc, res, ph_png, style_name=style_name)
+                _render_placeholder_frame(fr, sdoc, res, ph_png, style_name=style_name, theme=theme)
                 _animate_still_image(ph_png, clip_out, dur, res, fps, camera_move="slow push-in", pixel_crisp=True)
             else:
                 raise FileNotFoundError(
@@ -626,7 +629,7 @@ def main():
     ap.add_argument("--node", nargs="+", required=True, help="Short id(s) to assemble, e.g. n001")
     ap.add_argument("--media-dir", help="Custom folder containing frame_01.mp4/.png")
     ap.add_argument("--dry-audio", action="store_true", help="Use clean voice-only track (_voice.mp3) instead of _mix.mp3")
-    ap.add_argument("--preview-placeholders", action="store_true", help="Render 0-CU cyberpunk preview frames if media is missing")
+    ap.add_argument("--preview-placeholders", action="store_true", help="Render 0-CU styled preview frames if media is missing")
     ap.add_argument("--no-subtitles", action="store_true", help="Do not burn captions onto video")
     ap.add_argument("--clip-extend", choices=["slow", "pingpong"], default="slow", help="How to extend short I2V clips: forward slow-motion (default) or pingpong")
     args = ap.parse_args()

@@ -1,12 +1,13 @@
 [project]
 name = "quest-story"
 version = "0.1.0"
-description = "Add your description here"
+description = "Autonomous genre-agnostic interactive quest-story and vertical Shorts animated mini-series pipeline"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "edge-tts",
     "ollama>=0.6.3",
     "pillow",
+    "pydantic>=2.0",
     "pyyaml>=6.0.4",
 ]

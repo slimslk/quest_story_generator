@@ -5,7 +5,7 @@ import re
 import sys
 import time
 
-from gen_node import load_prompt, render, prev_tail
+from prompt_utils import load_prompt, render, prev_tail
 from llm import load_config, chat_text
 from make_plan import (
     MOVE_VERB_RE,

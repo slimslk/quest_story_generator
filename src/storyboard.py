@@ -7,7 +7,7 @@ import time
 
 from pydantic import BaseModel, Field
 
-from gen_node import load_prompt, render
+from prompt_utils import load_prompt, render
 from llm import chat_json, load_config
 from make_plan import text_mentions_name
 from story_paths import apply_style_file, resolve_story_output
@@ -317,6 +317,33 @@ def _baseline_ambience(location, loc_desc, setting):
     return f"continuous ambient room tone matching {' '.join(words)}"
 
 
+def _ambient_motion_cue(location, loc_desc, setting):
+    """Genre-agnostic natural environmental motion cue matched to the location/setting."""
+    blob = f"{location} {loc_desc} {setting}".lower()
+    if re.search(r"\b(?:desert|sand|dune|sunbaked|sun-scorched|wasteland|arid|heat|oasis|courtyard)\b", blob):
+        return "windblown desert sand, shimmering heat haze, and drifting dry dust in harsh sunlight"
+    if re.search(r"\b(?:swamp|marsh|shore|bog|mire|water|river|lake|pond|rain|wet|reed)\b", blob):
+        return "drifting mist, gently rippling water, and swaying reeds"
+    if re.search(r"\b(?:snow|ice|frost|glacier|tundra|blizzard|frozen)\b", blob):
+        return "drifting snow flurries, cold wind gusts, and swirling frost"
+    if re.search(r"\b(?:forest|jungle|woods|grove|glade|willow|tree|thicket|garden|meadow)\b", blob):
+        return "swaying foliage, dappled shifting light, and drifting air motes"
+    if re.search(r"\b(?:cave|cavern|crypt|dungeon|vault|corridor|hall|chamber|archive|cellar|ruin|temple)\b", blob):
+        return "drifting dust motes in shafts of light and subtle shifting shadows"
+    return "subtle drifting dust motes and natural atmospheric environment motion"
+
+
+def _fallback_protagonist_appearance(bible):
+    """Fallback visual card for older stories whose bible lacks protagonist_appearance."""
+    raw = ((bible or {}).get("protagonist") or "").strip()
+    if not raw:
+        return ""
+    s = re.sub(r"^\s*you\s+are\s+", "", raw, flags=re.I)
+    s = re.split(r"\s*[—–-]{1,2}\s*your\s+goal\b|\.\s+your\s+goal\b", s, maxsplit=1, flags=re.I)[0]
+    s = re.sub(r"\byour\b", "their", s, flags=re.I)
+    return _clean_prompt_fragment(s.rstrip(".,;: "), 28)
+
+
 def _clean_prompt_fragment(text, max_words=32):
     s = re.sub(r"\s+", " ", (text or "").strip())
     words = s.split()
@@ -334,7 +361,7 @@ CINEMATIC_MEDIUM_CYCLE = [
 ]
 
 _OBJECT_INSERT_RE = re.compile(
-    r"\b(?:glint|gleam|metal|hook|key|note|coin|letter|blade|knife|ring|symbol|sigil|mark|scratch|clue|device|badge|shard|amulet|scroll|blood|footprints?|tracks?|half-buried|buried in|lying in|resting on|carved into|rusted|etched)\b",
+    r"\b(?:glint|gleam|metal|hook|key|note|coin|letter|blade|knife|ring|symbol|sigil|mark|scratch|clue|device|badge|shard|amulet|scroll|blood|footprints?|tracks?|half-buried|buried in|lying in|resting on|carved into|rusted|etched|plaque|inscription|pedestal|relic|pitcher)\b",
     re.I,
 )
 _DISTANT_POV_RE = re.compile(
@@ -346,7 +373,7 @@ _HANDS_ACTION_RE = re.compile(
     re.I,
 )
 _FACE_REACTION_RE = re.compile(
-    r"\b(?:eyes?\s+(?:scan|widen|narrow|dart|fix|lock)|warm to the touch|cold to the touch|pulse|heart\s+(?:pounds?|pounding|races?)|breath\s+(?:catches|hitches)|staring|dread|shivers?|listen(?:s|ing)?|gasp(?:s|ing)?|realize)\b",
+    r"\b(?:eyes?\s+(?:scan|widen|narrow|dart|fix|lock)|warm to the touch|cold to the touch|pulse|heart\s+(?:pounds?|pounding|races?)|breath\s+(?:catches|hitches)|staring|dread|shivers?|listen(?:s|ing)?|gasp(?:s|ing)?|realize|vision\s+blurs?|sweat|squint(?:s|ing)?)\b",
     re.I,
 )
 _LOWER_BODY_CLAUSE_RE = re.compile(
@@ -434,7 +461,7 @@ def _pick_cinematic_shot(frame, idx, total_story, has_npc=False, prev_ref_mode=N
     # Wide ominous environment / distant threat POV (NO protagonist in ref -> pure eerie world!)
     if has_pov and prev_ref_mode != "set_only":
         return (
-            "wide atmospheric POV environment shot looking deep into the misty distance where a threat or mystery lurks, dramatic depth, NO protagonist in frame",
+            "wide atmospheric POV environment shot looking deep into the atmospheric distance where a threat or mystery lurks, dramatic depth, NO protagonist in frame",
             "slow creeping pan across environment",
             delivery,
             "set_only",
@@ -444,7 +471,7 @@ def _pick_cinematic_shot(frame, idx, total_story, has_npc=False, prev_ref_mode=N
     # Dramatic face & eyes reaction close-up (protagonist ref ONLY -> expressive acting!)
     if has_face and prev_ref_mode != "hero_closeup":
         return (
-            "dramatic close-up portrait of the character's face and eyes reacting sharply with tension, strong neon/rim side lighting, dark shallow background",
+            "dramatic close-up portrait of the character's face and eyes reacting sharply with tension, strong dramatic rim side lighting, shallow blurred background",
             "tight suspense push-in",
             delivery,
             "hero_closeup",
@@ -466,6 +493,7 @@ def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False, tota
     char_card = (
         (imgs.get("character_card") or "").strip()
         or ((bible or {}).get("protagonist_appearance") or "").strip()
+        or _fallback_protagonist_appearance(bible)
     )
     vctx = node.get("visual_context") or {}
     loc = vctx.get("location") or (node.get("beat") or {}).get("location", "")
@@ -540,15 +568,16 @@ def build_baseline_frame_storyboard(frame, node, bible, cfg, is_hero=False, tota
         if anim_mode == "i2v":
             # Pure physical action + camera move (NO static style/flickering spam that causes noisy static I2V!)
             motion_action = _to_visual_action(ftext, max_words=24, third_person=True).rstrip(".")
+            amb_motion = _ambient_motion_cue(loc, loc_desc, setting)
             if ref_mode == "set_only":
                 motion_prompt = (
                     f"{cam_move.capitalize()}. {motion_action}. "
-                    f"Natural atmospheric motion in {loc}: drifting mist, gently rippling water and swaying foliage, smooth steady camera, consistent lighting."
+                    f"Natural atmospheric motion in {loc}: {amb_motion}, smooth steady camera, consistent lighting."
                 )
             else:
                 motion_prompt = (
                     f"{cam_move.capitalize()}. {motion_action}. "
-                    f"Smooth natural character body and cloth movement, subtle drifting mist and environment motion, steady camera, consistent character anatomy and lighting."
+                    f"Smooth natural character body and cloth movement, {amb_motion}, steady camera, consistent character anatomy and lighting."
                 )
         else:
             motion_prompt = f"FFmpeg 2.5D Ken Burns: {cam_move} (5% smooth scale/pan across {frame.get('duration_sec', 8)}s)"
@@ -717,13 +746,14 @@ def _character_sheets(bible, imgs):
     protag_app = (
         (imgs.get("character_card") or "").strip()
         or ((bible or {}).get("protagonist_appearance") or "").strip()
+        or _fallback_protagonist_appearance(bible)
     )
     sheets = {
         "protagonist": {
             "role": (bible or {}).get("protagonist", ""),
             "appearance": protag_app,
             "sheet_prompt": (
-                f"character design turnaround sheet, full body front and side silhouette, {protag_app}{style_tail}, clean neutral dark background, no text"
+                f"character design turnaround sheet, full body front and side silhouette, {protag_app}{style_tail}, clean plain neutral background, no text"
                 if protag_app else ""
             ),
         }
@@ -732,12 +762,12 @@ def _character_sheets(bible, imgs):
         name = ch.get("name", "")
         if not name:
             continue
-        app = (ch.get("appearance") or "").strip()
+        app = (ch.get("appearance") or "").strip() or (ch.get("role") or "").strip()
         sheets[name] = {
             "role": ch.get("role", ""),
             "appearance": app,
             "sheet_prompt": (
-                f"character design turnaround sheet, full body front and side silhouette, {name}, {app}{style_tail}, clean neutral dark background, no text"
+                f"character design turnaround sheet, full body front and side silhouette, {name}, {app}{style_tail}, clean plain neutral background, no text"
                 if app else ""
             ),
         }
@@ -938,7 +968,7 @@ def enrich_node_with_llm(cfg, story, node, vcfg):
         load_prompt(cfg, "storyboard_page.md"),
         setting=bible.get("setting", ""),
         tone=bible.get("tone", "") or "cinematic suspense",
-        style=style_str or "cinematic realistic dark thriller, moody volumetric lighting, 35mm film grain",
+        style=style_str or "cinematic film still, expressive lighting, detailed textures",
         motion_style=motion_style_str or "subtle natural atmospheric motion, steady camera, no sudden cuts",
         character_card=eff_char_card,
         location=loc,
@@ -1104,7 +1134,7 @@ def main():
 
     sb_path, doc = save_storyboard(
         cfg, story, vcfg,
-        force_restyle=(bool(args.style_file) or args.force) and not args.enrich,
+        force_restyle=(bool(style_name) or args.force) and not args.enrich,
     )
     save_story(cfg, story)
     export_md(cfg, story)
