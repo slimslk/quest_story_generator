@@ -774,6 +774,7 @@ dependencies = [
     { name = "edge-tts" },
     { name = "ollama" },
     { name = "pillow" },
+    { name = "pydantic" },
     { name = "pyyaml" },
 ]
 
@@ -782,6 +783,7 @@ requires-dist = [
     { name = "edge-tts" },
     { name = "ollama", specifier = ">=0.6.3" },
     { name = "pillow" },
+    { name = "pydantic", specifier = ">=2.0" },
     { name = "pyyaml", specifier = ">=6.0.4" },
 ]
 

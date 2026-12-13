@@ -1,6 +1,6 @@
 # Статус проекта `quest-story`
 
-*Обновлено: 2026-12-12*
+*Обновлено: 2026-12-13*
 
 **Цель:** полностью автономная, 100% жанронезависимая генерация **целостных интерактивных мини-сериалов** (вся 27-узловая история = один большой мультфильм, разбитый на связанные Shorts-части с развилками от старта до финалов) в формате **монетизируемых вертикальных Shorts** (`1080×1920 @ 30fps`, единый мастер-файл под **YouTube Shorts, TikTok и Instagram Reels**, коридор **62–88 сек**).
 
@@ -52,21 +52,30 @@
   - [src/make_audio.py](file:///Users/dimm/Workspace/project/quest-story/src/make_audio.py): исправлен краш `--help` из-за неэкранированного `%` в `DEFAULT_RATE`;
   - [src/llm.py](file:///Users/dimm/Workspace/project/quest-story/src/llm.py) приоритизирует `OLLAMA_HOST`, из [config.t4.yaml](file:///Users/dimm/Workspace/project/quest-story/config.t4.yaml) убран протухший туннель, обновлены метаданные и зависимости (`pydantic>=2.0`) в [pyproject.toml](file:///Users/dimm/Workspace/project/quest-story/pyproject.toml).
 - **Полная документация для новых пользователей:** [README.md](file:///Users/dimm/Workspace/project/quest-story/README.md), [docs/SCRIPTS.md](file:///Users/dimm/Workspace/project/quest-story/docs/SCRIPTS.md), [docs/CUSTOMIZATION.md](file:///Users/dimm/Workspace/project/quest-story/docs/CUSTOMIZATION.md), [docs/COLAB_GUIDE.md](file:///Users/dimm/Workspace/project/quest-story/docs/COLAB_GUIDE.md).
-- **GitHub:** всё запушено в `origin/main` (`78a304f`). *(Защищённые настройки `config.colab.yaml` и `plan.genre` в `config.yaml` не тронуты; ручных правок `out/` не делается — все выходные файлы пересобираются скриптами пользователем.)*
+- **GitHub:** всё запушено в `origin/main` (`78a304f`, `f55324e`). *(Защищённые настройки `config.colab.yaml` и `plan.genre` в `config.yaml` не тронуты; ручных правок `out/` не делается — все выходные файлы пересобираются скриптами пользователем.)*
+
+### 4. Чистая генерация `akrum/v1` в стиле `conan_desert_pixel` + Этап 1 для `akrum/n001` (2026-12-13)
+- **Очистка устаревших версий `out/akrum/v1–v5`:** по результатам аудита удалены все старые версии (`v1–v4` имели устаревшую Библию без `protagonist_appearance` / внешности NPC, у `v4` перебор по длительности `117.4с`; `v5` была заражена киберпанком).
+- **Сгенерирована новая чистая `out/akrum/v1/`** на `qwen3:14b` (Colab T4 через туннель `ngrok` / `trycloudflare`, `config.t4.yaml` + [stories/akrum.yaml](file:///Users/dimm/Workspace/project/quest-story/stories/akrum.yaml) + [styles/conan_desert_pixel.yaml](file:///Users/dimm/Workspace/project/quest-story/styles/conan_desert_pixel.yaml)):
+  - [plan.json](file:///Users/dimm/Workspace/project/quest-story/out/akrum/v1/plan.json) — 27 узлов (глубина 7), полноценная внешность героя (`protagonist_appearance`) и всех 3 NPC (*Ralik*, *Mira*, *The Dying Sorcerer*), 5 пустынных локаций (*Broken Gate Courtyard → Sun-Scorched Hall → Ashen Stairwell → Chamber of the Withering Flame → Tomb of the Dying Sorcerer*).
+  - [story.json](file:///Users/dimm/Workspace/project/quest-story/out/akrum/v1/story.json) — все 27 эпизодов (подтверждён бесшовный auto-resume `write_story.py` с `n017/27` после обрыва туннеля).
+  - [storyboard.json](file:///Users/dimm/Workspace/project/quest-story/out/akrum/v1/storyboard.json) — пересобран с `--resplit-shots --target-shot-sec 5.0` (14/27 в окне 62–88с; `n001` = **86.8 сек**, `monetization_ok: True`, **10 сюжетных кадров**, **0 утечек киберпанка** по всем 27 эпизодам).
+- **Этап 1 (`colab_keyframes_t4.ipynb`) для `akrum/n001` выполнен:** ключевые кадры первой ноды сгенерированы на бесплатном T4 и сохранены на Google Drive.
+- **Запуск Этапа 2 (`colab_video_a100.ipynb`) временно отложен:** в выходной день в Colab не было свободных слотов L4/A100 (сбрасывало на T4 при наличии 44 CU).
 
 ---
 
 ## Следующие шаги (с чего продолжить)
 
 1. **Первый живой тест Этапа 2 — `Wan 2.2 TI2V-5B` (`test_low` + апскейл) на Colab L4 (или A100):**
-   - Открыть свежий [colab_video_a100.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_video_a100.ipynb) из GitHub (`slimslk/quest_story_generator`, `main`).
-   - Выбрать **Runtime → Change runtime type → L4** *(оптимум по цене: ~2 CU/ч, 24 GB VRAM, 53 GB RAM, нативный `bf16`)* или **A100**.
-   - Запустить **Cells `1 → 2 → 3 → 4 → 5A → 5B`** на 4 разнотипных кадрах `swamp_hunter/n001` (`ONLY_FRAMES = [1, 4, 5, 7]`, `VIDEO_MODEL = "wan22_5b"`, `VIDEO_QUALITY = "test_low"`).
+   - Убедиться в **Среда выполнения → Управление сеансами**, что не висят старые T4-сеансы, и открыть [colab_video_a100.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_video_a100.ipynb) из GitHub (`slimslk/quest_story_generator`, `main`).
+   - Выбрать **Runtime → Change runtime type → L4** *(оптимум по цене: ~2 CU/ч, 24 GB VRAM, нативный `bf16`, на балансе 44 CU)* или **A100**.
+   - Запустить **Cells `1 → 2 → 3 → 4 → 5A → 5B`** на 4 разнотипных кадрах **`akrum/n001`** (`STORY_NAME = "akrum"`, `ONLY_FRAMES = [1, 5, 6, 8]`, `VIDEO_MODEL = "wan22_5b"`, `VIDEO_QUALITY = "test_low"`) — либо на `swamp_hunter/n001` (`ONLY_FRAMES = [1, 4, 5, 7]`).
    - Оценить качество физики и движений прямо в HTML5-галерее **5B**:
-     - При необходимости скорректировать движение через `MOTION_OVERRIDES` (или сравнить с `VIDEO_MODEL = "wan22_a14b"` на A100).
+     - При необходимости скорректировать движение через `MOTION_OVERRIDES` / `FRAME_SEED_OVERRIDES` (или сравнить с `VIDEO_MODEL = "wan22_a14b"` на A100).
      - Когда движение устраивает — запустить **Ячейку 6** (`RealESRGAN_x4plus_anime_6B` → `1080×1920`) и проверить чистоту апскейла без потери сюжета.
-2. **Тест нового пустынного стиля `conan_desert_pixel` на другом сюжете (`akrum`, по желанию):**
-   - Самостоятельно пересобрать сториборд командой `uv run python src/storyboard.py --story stories/akrum.yaml --version v4 --resplit-shots --target-shot-sec 5.0` (или сгенерировать свежую версию `v6` через `colab_story_gen_t4.ipynb`), загрузить `storyboard.json` на Drive в `MyDrive/quest-story/akrum/storyboard.json` и прогнать `colab_keyframes_t4.ipynb` (Cells `4A → 4B`) на бесплатном T4.
-3. **Докрутить полную 9-кадровую серию `swamp_hunter/n001` и Этап 3 (склейка + озвучка на Mac):**
-   - При желании точечно перерисовать `frame_06` и `frame_08` в [colab_keyframes_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_keyframes_t4.ipynb) (`ONLY_FRAMES = [6, 8]`).
-   - Отрендерить все 9 клипов `n001` в `"standard"` (5 сек @ 24 fps) + Ячейка 6 (`1080×1920`) → скачать `media_n001_1080p.zip`, распаковать в `out/swamp_hunter/v1/media/n001/` и собрать финальный Short локально через `src/make_audio.py` + `src/make_video.py`.
+2. **Улучшение надёжности туннеля в [colab_story_gen_t4.ipynb](file:///Users/dimm/Workspace/project/quest-story/colab_story_gen_t4.ipynb) (по желанию):**
+   - Добавить в Ячейку 2A поддержку **`NGROK_AUTHTOKEN`** (из Colab Secrets) как надёжный fallback при `HTTP 429` на анонимном `trycloudflare.com` (плюс авто-клонирование с GitHub для Варианта B).
+3. **Докрутить полную серию `n001` (`akrum` или `swamp_hunter`) и Этап 3 (склейка + озвучка на Mac):**
+   - Отрендерить все сюжетные клипы `n001` в `"standard"` (5 сек @ 24 fps) + Ячейка 6 (`1080×1920`) → скачать `media_n001_1080p.zip`, распаковать в `out/<story>/v1/media/n001/` и собрать финальный Short локально через `src/make_audio.py` + `src/make_video.py`.
+   - При желании в `colab_keyframes_t4.ipynb` можно выставить `NODE_IDS = "all"` для Ячейки 4A (увидеть эталоны всех 4 персонажей и всех 5 локаций `akrum` за 1 прогон), а перед 4B вернуть нужные `NODE_IDS`.
